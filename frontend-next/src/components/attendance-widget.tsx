@@ -6,25 +6,16 @@ import {
   type AttendanceState,
   type AttendanceStatus,
 } from "@/lib/attendance-api";
+import { ATTENDANCE_STATE_LABELS, ATTENDANCE_STATE_OPTIONS } from "@/lib/attendance-labels";
 import { BreakModal } from "@/components/break-modal";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-const STATE_LABELS: Record<AttendanceState, string> = {
-  WORKING: "WORKING",
-  MEETING: "MEETING",
-  BREAK1: "Break 1",
-  LUNCH: "LUNCH",
-  BREAK2: "Break 2",
-  BREAK3: "Break 3",
-  OT: "OT",
-  OFF: "OFF",
-};
-
-const STATE_OPTIONS: AttendanceState[] = ["WORKING", "MEETING", "BREAK1", "LUNCH", "BREAK2", "BREAK3", "OT", "OFF"];
 const RESTRICTED_STATES = new Set<AttendanceState>(["LUNCH", "BREAK1", "BREAK2", "BREAK3"]);
 
 const getStateClassName = (state: AttendanceState | null): string => {
   if (state === "WORKING") return "is-working";
+  if (state === "SOCIAL_MEDIA") return "is-working";
+  if (state === "PERSONAL_TIME") return "is-working";
   if (state === "OT") return "is-working";
   if (state === "MEETING") return "is-meeting";
   if (state === "OFF") return "is-off";
@@ -135,7 +126,7 @@ return () => {
       <div className="attendance-widget-header-top">
         <div className="attendance-widget-header-state">
           <span className={`attendance-widget-dot ${getStateClassName(currentState)}`} aria-hidden="true"></span>
-          <strong>{currentState ? STATE_LABELS[currentState] : "NO STATUS"}</strong>
+          <strong>{currentState ? ATTENDANCE_STATE_LABELS[currentState] : "Sin estado"}</strong>
         </div>
         <span className="attendance-widget-header-clock">{formatClock(sessionSeconds)}</span>
       </div>
@@ -154,17 +145,17 @@ return () => {
         aria-label="Cambiar estado de asistencia"
       >
         <option value="" disabled>
-          Change status
+          Cambiar estado
         </option>
-        {STATE_OPTIONS.map((state) => (
+        {ATTENDANCE_STATE_OPTIONS.map((state) => (
           <option key={state} value={state}>
-            {STATE_LABELS[state]}
+            {ATTENDANCE_STATE_LABELS[state]}
           </option>
         ))}
       </select>
 
-      {loading ? <p className="attendance-widget-status">Loading...</p> : null}
-      {marking ? <p className="attendance-widget-status">Updating {STATE_LABELS[marking]}...</p> : null}
+      {loading ? <p className="attendance-widget-status">Cargando...</p> : null}
+      {marking ? <p className="attendance-widget-status">Actualizando {ATTENDANCE_STATE_LABELS[marking]}...</p> : null}
       {error ? <p className="attendance-widget-error-inline">{error}</p> : null}
 
       <BreakModal

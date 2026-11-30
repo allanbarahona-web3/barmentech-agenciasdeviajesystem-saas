@@ -60,6 +60,7 @@ import { calculateContractBillablePassengerQuantity } from "./contract-billable-
 import { runTenantTransaction } from "../tenant/tenant-transaction";
 import { TravelPackagePublishedPricingReader } from "../travel-pricing/travel-package-published-pricing.reader";
 import { PRICING_UNIT_SCOPE } from "../pricing/pricing-v1-calculator";
+import { AirfareDailyAuthorityService } from "../cost-engine/airfare-daily-authority.service";
 
 const CONTRACT_STATUS_PENDING_PAYMENT_RESERVE = "PENDING_PAYMENT_RESERVE";
 const CONTRACT_STATUS_RESERVE_IN_REVIEW = "RESERVE_IN_REVIEW";
@@ -118,6 +119,7 @@ export class ContractsService {
     private readonly jobDispatcher: JobDispatcherService,
     private readonly packageCompletedDispatcher: PackageCompletedDispatcher,
     private readonly publishedTravelPackagePricing: TravelPackagePublishedPricingReader,
+    private readonly airfareDailyAuthorities: AirfareDailyAuthorityService,
   ) {}
 
   private pad(value: number, size = 2) {
@@ -1560,61 +1562,11 @@ export class ContractsService {
     const requestedTravelPackageId =
       String(payloadRecord.travelPackageId || "").trim() || null;
 
-    let internalTripId: string | null = null;
-    let travelPackageId: string | null = null;
-    let authoritativeTravelCurrency: Currency | null = null;
-    let publishedPerPersonPrice: Prisma.Decimal | null = null;
-    let commercialPricingPublicationId: string | null = null;
-    let commercialPublishedPricePerPerson: Prisma.Decimal | null = null;
-
-    if (requestedInternalTripId) {
-      const internalTrip = await this.prisma.internalTrip.findFirst({
-        where: { id: requestedInternalTripId, tenantId: user.tenantId },
-        select: { id: true, currency: true, price: true },
-      });
-      if (!internalTrip) {
-        throw new BadRequestException(
-          "El viaje interno no existe o no pertenece al tenant del contrato.",
-        );
-      }
-      if (internalTrip.price === null) {
-        throw new BadRequestException(
-          'Este viaje aún no tiene un precio comercial publicado.',
-        );
-      }
-      internalTripId = internalTrip.id;
-      authoritativeTravelCurrency = this.normalizeReservationCurrency(
-        internalTrip.currency,
-      );
-    } else if (requestedTravelPackageId) {
-      const commercialPrice = await this.publishedTravelPackagePricing.read(
-        user.tenantId,
-        requestedTravelPackageId,
-      );
-      travelPackageId = commercialPrice.travelPackageId;
-      authoritativeTravelCurrency = this.normalizeReservationCurrency(
-        commercialPrice.currency,
-      );
-      if (commercialPrice.kind === "PRICING_PUBLISHED") {
-        if (commercialPrice.unitScope !== PRICING_UNIT_SCOPE) {
-          throw new BadRequestException("CONTRACT_PRICING_UNIT_SCOPE_INVALID");
-        }
-        const submittedCurrency = payloadRecord.reservationCurrencyCode;
-        if (
-          submittedCurrency !== undefined &&
-          this.normalizeReservationCurrency(submittedCurrency) !== authoritativeTravelCurrency
-        ) {
-          throw new BadRequestException("CONTRACT_COMMERCIAL_CURRENCY_MISMATCH");
-        }
-        publishedPerPersonPrice = requireCommercialTotal(
-          commercialPrice.perPersonSellingPrice,
-        );
-        commercialPricingPublicationId = commercialPrice.publicationId;
-        commercialPublishedPricePerPerson = publishedPerPersonPrice;
-      }
-    }
-
-    if (!authoritativeTravelCurrency) {
+    const internalTripId = requestedInternalTripId;
+    const travelPackageId = requestedInternalTripId
+      ? null
+      : requestedTravelPackageId;
+    if (!internalTripId && !travelPackageId) {
       throw new BadRequestException(
         "CONTRACT_COMMERCIAL_CURRENCY_UNAVAILABLE",
       );
@@ -1643,31 +1595,6 @@ export class ContractsService {
       companions: enrichedCompanions,
       minors: enrichedMinors,
     });
-    const commercialTotal = publishedPerPersonPrice
-      ? calculatePublishedTravelPackageCommercialTotal(
-          publishedPerPersonPrice,
-          participantCount,
-        )
-      : requireSubmittedCommercialTotal(submittedCommercialTotal);
-    if (
-      publishedPerPersonPrice &&
-      submittedCommercialTotal &&
-      !submittedCommercialTotal.equals(commercialTotal)
-    ) {
-      throw new BadRequestException("CONTRACT_COMMERCIAL_TOTAL_MISMATCH");
-    }
-    try {
-      resolveInitialContractPayment({
-        paymentConditionType,
-        commercialTotal,
-        reservationAmount: payloadRecord.reservationAmount,
-      });
-    } catch (error) {
-      throw new BadRequestException(
-        error instanceof Error ? error.message : "CONTRACT_INITIAL_PAYMENT_INVALID",
-      );
-    }
-
     // Obtener tenant para organizar archivos
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: user.tenantId },
@@ -1701,20 +1628,7 @@ export class ContractsService {
       });
     }
 
-    const enrichedPayload = {
-      ...payloadRecord,
-      travelPackageId,
-      reservationCurrencyCode: authoritativeTravelCurrency,
-      paymentMethod,
-      paymentConditionType,
-      paymentDueDate: paymentDueDate?.toISOString().slice(0, 10) ?? null,
-      commercialTaxTreatment: PriceTaxTreatment.TAX_INCLUDED,
-      selectedCustomerId: client.id,
-      companions: enrichedCompanions,
-      minors: enrichedMinors,
-      signatureAnchors,
-      signatureAnchor: signatureAnchors?.["client"] ?? null,
-    };
+    let enrichedPayload: Record<string, unknown> = {};
 
     // ✅ VALIDACIÓN DE CAPACIDAD (Capa 2 - Backend)
     // Valida ANTES de crear el contrato para evitar reservas imposibles
@@ -1783,47 +1697,176 @@ export class ContractsService {
       const validSources = ['SCHEDULED_TRIP', 'MIGRATION', 'CUSTOM_TRIP', 'QUOTE', 'INTERNAL_TRIP'];
       const contractSource = validSources.includes(sourceValue) ? sourceValue : 'SCHEDULED_TRIP';
 
-      archived = await (this.prisma as any).contract.create({
-        data: {
-          contractNumber,
-          paymentReference,
-          clientId: client.id,
-          tenantId: user.tenantId,
-          destination: dto.destination.trim(),
-          status: CONTRACT_STATUS_PENDING_PAYMENT_RESERVE,
-          generatedByUserId: user.id,
-          generatedByEmail: user.email,
-          generatedByName: user.fullName,
-          issuedAt: this.toDateOrNull(dto.issuedAt),
-          startDate: this.toDateOrNull(dto.startDate),
-          endDate: this.toDateOrNull(dto.endDate),
-          payload: enrichedPayload as any,
-          htmlObjectKey: htmlKey,
-          source: contractSource,
-          commercialTotal,
-          commercialCurrency: authoritativeTravelCurrency,
-          commercialPricingPublicationId,
-          commercialPublishedPricePerPerson,
-          paymentConditionType,
-          paymentDueDate,
-          commercialTaxTreatment: PriceTaxTreatment.TAX_INCLUDED,
-          participantCount: participantCount,
-          travelPackageId: travelPackageId, // Para viajes internacionales programados
-          internalTripId, // Resuelto dentro del tenant del contrato
-          documents: {
-            create: uploadedDocuments.map((doc) => ({
-              kind: null,
-              originalFileName: doc.originalFileName,
-              objectKey: doc.objectKey,
-              mimeType: doc.mimeType,
-              size: doc.size,
-            })),
-          },
+      const persisted = await runTenantTransaction<any, any>(
+        this.prisma as any,
+        user.tenantId,
+        async (tx) => {
+          let authoritativeTravelCurrency: Currency | null = null;
+          let publishedPerPersonPrice: Prisma.Decimal | null = null;
+          let commercialPricingPublicationId: string | null = null;
+          let commercialPublishedPricePerPerson: Prisma.Decimal | null = null;
+
+          if (internalTripId) {
+            const internalTrip = await tx.internalTrip.findFirst({
+              where: { id: internalTripId, tenantId: user.tenantId },
+              select: { id: true, currency: true, price: true },
+            });
+            if (!internalTrip) {
+              throw new BadRequestException(
+                "El viaje interno no existe o no pertenece al tenant del contrato.",
+              );
+            }
+            if (internalTrip.price === null) {
+              throw new BadRequestException(
+                "Este viaje aún no tiene un precio comercial publicado.",
+              );
+            }
+            authoritativeTravelCurrency = this.normalizeReservationCurrency(
+              internalTrip.currency,
+            );
+            await this.airfareDailyAuthorities.assertTravelFreshInTransaction(
+              tx,
+              {
+                tenantId: user.tenantId,
+                sourceTravelType: "INTERNAL_TRIP",
+                sourceTravelId: internalTrip.id,
+                now,
+              },
+            );
+          } else if (travelPackageId) {
+            const commercialPrice =
+              await this.publishedTravelPackagePricing.readInTransaction(
+                tx,
+                user.tenantId,
+                travelPackageId,
+              );
+            authoritativeTravelCurrency = this.normalizeReservationCurrency(
+              commercialPrice.currency,
+            );
+            if (commercialPrice.kind === "PRICING_PUBLISHED") {
+              if (commercialPrice.unitScope !== PRICING_UNIT_SCOPE) {
+                throw new BadRequestException("CONTRACT_PRICING_UNIT_SCOPE_INVALID");
+              }
+              const submittedCurrency = payloadRecord.reservationCurrencyCode;
+              if (
+                submittedCurrency !== undefined &&
+                this.normalizeReservationCurrency(submittedCurrency) !==
+                  authoritativeTravelCurrency
+              ) {
+                throw new BadRequestException(
+                  "CONTRACT_COMMERCIAL_CURRENCY_MISMATCH",
+                );
+              }
+              publishedPerPersonPrice = requireCommercialTotal(
+                commercialPrice.perPersonSellingPrice,
+              );
+              commercialPricingPublicationId = commercialPrice.publicationId;
+              commercialPublishedPricePerPerson = publishedPerPersonPrice;
+            }
+            await this.airfareDailyAuthorities.assertTravelFreshInTransaction(
+              tx,
+              {
+                tenantId: user.tenantId,
+                sourceTravelType: "TRAVEL_PACKAGE",
+                sourceTravelId: commercialPrice.travelPackageId,
+                now,
+              },
+            );
+          }
+
+          if (!authoritativeTravelCurrency) {
+            throw new BadRequestException(
+              "CONTRACT_COMMERCIAL_CURRENCY_UNAVAILABLE",
+            );
+          }
+
+          const commercialTotal = publishedPerPersonPrice
+            ? calculatePublishedTravelPackageCommercialTotal(
+                publishedPerPersonPrice,
+                participantCount,
+              )
+            : requireSubmittedCommercialTotal(submittedCommercialTotal);
+          if (
+            publishedPerPersonPrice &&
+            submittedCommercialTotal &&
+            !submittedCommercialTotal.equals(commercialTotal)
+          ) {
+            throw new BadRequestException("CONTRACT_COMMERCIAL_TOTAL_MISMATCH");
+          }
+          try {
+            resolveInitialContractPayment({
+              paymentConditionType,
+              commercialTotal,
+              reservationAmount: payloadRecord.reservationAmount,
+            });
+          } catch (error) {
+            throw new BadRequestException(
+              error instanceof Error
+                ? error.message
+                : "CONTRACT_INITIAL_PAYMENT_INVALID",
+            );
+          }
+
+          const transactionPayload = {
+            ...payloadRecord,
+            travelPackageId,
+            reservationCurrencyCode: authoritativeTravelCurrency,
+            paymentMethod,
+            paymentConditionType,
+            paymentDueDate: paymentDueDate?.toISOString().slice(0, 10) ?? null,
+            commercialTaxTreatment: PriceTaxTreatment.TAX_INCLUDED,
+            selectedCustomerId: client.id,
+            companions: enrichedCompanions,
+            minors: enrichedMinors,
+            signatureAnchors,
+            signatureAnchor: signatureAnchors?.["client"] ?? null,
+          };
+          const contract = await tx.contract.create({
+            data: {
+              contractNumber,
+              paymentReference,
+              clientId: client.id,
+              tenantId: user.tenantId,
+              destination: dto.destination.trim(),
+              status: CONTRACT_STATUS_PENDING_PAYMENT_RESERVE,
+              generatedByUserId: user.id,
+              generatedByEmail: user.email,
+              generatedByName: user.fullName,
+              issuedAt: this.toDateOrNull(dto.issuedAt),
+              startDate: this.toDateOrNull(dto.startDate),
+              endDate: this.toDateOrNull(dto.endDate),
+              payload: transactionPayload as any,
+              htmlObjectKey: htmlKey,
+              source: contractSource,
+              commercialTotal,
+              commercialCurrency: authoritativeTravelCurrency,
+              commercialPricingPublicationId,
+              commercialPublishedPricePerPerson,
+              paymentConditionType,
+              paymentDueDate,
+              commercialTaxTreatment: PriceTaxTreatment.TAX_INCLUDED,
+              participantCount,
+              travelPackageId,
+              internalTripId,
+              documents: {
+                create: uploadedDocuments.map((doc) => ({
+                  kind: null,
+                  originalFileName: doc.originalFileName,
+                  objectKey: doc.objectKey,
+                  mimeType: doc.mimeType,
+                  size: doc.size,
+                })),
+              },
+            },
+            include: {
+              documents: true,
+            },
+          });
+          return { contract, payload: transactionPayload };
         },
-        include: {
-          documents: true,
-        },
-      });
+      );
+      archived = persisted.contract;
+      enrichedPayload = persisted.payload;
     } catch (error) {
       console.log('====================================');
       console.log('❌ [archiveContract] ERROR EN BASE DE DATOS');

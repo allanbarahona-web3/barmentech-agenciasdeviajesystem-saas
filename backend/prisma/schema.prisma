@@ -21,6 +21,7 @@ model Tenant {
   primaryColor                                  String?
   secondaryColor                                String?
   signatureUrl                                  String?
+  quotationDisclaimer                           String?                                        @db.VarChar(2000)
   legalId                                       String?
   legalName                                     String?
   representativeAddress                         String?
@@ -3184,6 +3185,7 @@ model CustomQuotationVersion {
   paymentTermUnit             PaymentTermUnit?
   title                       String?                      @db.VarChar(200)
   commercialObservations      String?                      @db.VarChar(2000)
+  quotationDisclaimer         String?                      @db.VarChar(2000)
   recipientFullName           String?
   recipientEmail              String?
   recipientPhone              String?

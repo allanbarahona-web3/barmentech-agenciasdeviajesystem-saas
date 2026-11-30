@@ -36,7 +36,7 @@ const SPECIALIZED_CODES = new Set(["AIRFARE", "BAGGAGE", "LODGING", "TRANSPORTAT
 const ENUM_LABELS: Record<string, string> = {
   INTERNAL: "Interno", INTERNATIONAL: "Internacional", ONE_WAY: "Solo ida", ROUND_TRIP: "Ida y vuelta",
   ECONOMY: "Económica", PREMIUM_ECONOMY: "Económica premium", BUSINESS: "Ejecutiva", FIRST: "Primera", 
-  CHECKED: "Equipaje documentado", CARRY_ON: "Carry on", EXCESS: "Exceso de equipaje", SPORTS_EQUIPMENT: "Equipo deportivo", OTHER: "Otro",
+  CHECKED: "Equipaje documentado", CARRY_ON: "Carry-On", EXCESS: "Exceso de equipaje", SPORTS_EQUIPMENT: "Equipo deportivo", OTHER: "Otro",
   HOTEL: "Hotel", HOSTEL: "Hostel", AIRBNB: "Airbnb", APARTMENT: "Apartamento", SINGLE: "Individual", MATRIMONIAL: "Matrimonial", DOUBLE: "Doble", TRIPLE: "Triple", QUADRUPLE: "Cuádruple",
   PRIVATE_TRANSFER: "Traslado privado", SHARED_SHUTTLE: "Shuttle / traslado compartido", BUS: "Autobús", TRAIN: "Tren", FERRY: "Ferry", TAXI_LOCAL: "Taxi / transporte local", RENTAL_CAR: "Vehículo de alquiler", SHARED_TRANSFER: "Shuttle / traslado compartido", CAR_RENTAL: "Vehículo de alquiler", RAIL: "Tren",
   HALF_DAY: "Medio día", FULL_DAY: "Día completo", MULTI_DAY: "Varios días",

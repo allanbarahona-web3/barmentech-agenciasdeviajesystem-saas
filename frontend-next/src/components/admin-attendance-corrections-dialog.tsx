@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { History } from 'lucide-react';
 import { getEntryCorrections } from '@/lib/attendance-api';
+import { formatAttendanceState } from '@/lib/attendance-labels';
 import { useTenantDateTimeFormatter } from '@/shared/regional/tenant-regional-provider';
 
 interface Correction {
@@ -34,17 +35,6 @@ interface AdminAttendanceCorrectionsDialogProps {
   onClose: () => void;
 }
 
-const ATTENDANCE_STATE_LABELS: Record<string, string> = {
-  WORKING: 'Trabajando',
-  MEETING: 'Reunión',
-  BREAK1: 'Descanso 1',
-  LUNCH: 'Almuerzo',
-  BREAK2: 'Descanso 2',
-  BREAK3: 'Descanso 3',
-  OT: 'Horas extra',
-  OFF: 'Fuera',
-};
-
 const formatDuration = (seconds: number | null): string => {
   if (seconds === null || seconds === undefined) return '-';
   const safe = Math.max(0, Math.floor(seconds));
@@ -54,8 +44,6 @@ const formatDuration = (seconds: number | null): string => {
 
   return hours > 0 ? `${hours}h ${minutes}m ${secs}s` : `${minutes}m ${secs}s`;
 };
-
-const formatState = (state: string): string => ATTENDANCE_STATE_LABELS[state] || state;
 
 function ChangeValue({ before, after }: { before: string; after: string }) {
   return (
@@ -124,7 +112,7 @@ function AdminAttendanceCorrectionsDialog({ entryId, isOpen, onClose }: AdminAtt
                 </Alert>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div><p className="text-xs font-medium text-muted-foreground">Estado</p><ChangeValue before={formatState(correction.beforeType)} after={formatState(correction.afterType)} /></div>
+                  <div><p className="text-xs font-medium text-muted-foreground">Estado</p><ChangeValue before={formatAttendanceState(correction.beforeType)} after={formatAttendanceState(correction.afterType)} /></div>
                   <div><p className="text-xs font-medium text-muted-foreground">Duración</p><ChangeValue before={formatDuration(correction.beforeDuration)} after={formatDuration(correction.afterDuration)} /></div>
                   <div className="sm:col-span-2"><p className="text-xs font-medium text-muted-foreground">Inicio</p><ChangeValue before={formatTenantDateTime(correction.beforeClockIn)} after={formatTenantDateTime(correction.afterClockIn)} /></div>
                   <div className="sm:col-span-2"><p className="text-xs font-medium text-muted-foreground">Fin</p><ChangeValue before={correction.beforeClockOut ? formatTenantDateTime(correction.beforeClockOut) : '-'} after={correction.afterClockOut ? formatTenantDateTime(correction.afterClockOut) : '-'} /></div>

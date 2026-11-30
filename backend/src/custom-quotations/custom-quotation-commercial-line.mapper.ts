@@ -177,7 +177,7 @@ function join(...values: Array<string | null>) {
 
 const TRIP_TYPE_LABELS: Record<string, string> = { ONE_WAY: "Solo ida", ROUND_TRIP: "Ida y vuelta" };
 const CABIN_LABELS: Record<string, string> = { ECONOMY: "Clase económica", PREMIUM_ECONOMY: "Clase económica premium", BUSINESS: "Clase ejecutiva", FIRST: "Primera clase", OTHER: "Otra cabina" };
-const BAGGAGE_LABELS: Record<string, string> = { CHECKED: "Equipaje documentado", CARRY_ON: "Equipaje de mano", EXCESS: "Exceso de equipaje", SPORTS_EQUIPMENT: "Equipo deportivo", OTHER: "Otro equipaje" };
+const BAGGAGE_LABELS: Record<string, string> = { CHECKED: "Equipaje documentado", CARRY_ON: "Carry-On", EXCESS: "Exceso de equipaje", SPORTS_EQUIPMENT: "Equipo deportivo", OTHER: "Otro equipaje" };
 const LODGING_LABELS: Record<string, string> = { HOTEL: "Hotel", HOSTEL: "Hostel", AIRBNB: "Airbnb", APARTMENT: "Apartamento", OTHER: "Otro hospedaje" };
 const ROOM_LABELS: Record<string, string> = { SINGLE: "Habitación individual", MATRIMONIAL: "Habitación matrimonial", DOUBLE: "Habitación doble", TRIPLE: "Habitación triple", QUADRUPLE: "Habitación cuádruple", OTHER: "Otra habitación" };
 const TRANSPORTATION_LABELS: Record<string, string> = { PRIVATE_TRANSFER: "Traslado privado", SHARED_SHUTTLE: "Traslado compartido", SHARED_TRANSFER: "Traslado compartido", BUS: "Autobús", TRAIN: "Tren", RAIL: "Tren", FERRY: "Ferry", TAXI_LOCAL: "Taxi o transporte local", RENTAL_CAR: "Vehículo de alquiler", CAR_RENTAL: "Vehículo de alquiler", OTHER: "Otro transporte" };

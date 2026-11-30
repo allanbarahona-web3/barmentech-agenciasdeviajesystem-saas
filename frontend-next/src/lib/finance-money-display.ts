@@ -1,5 +1,13 @@
+type FinanceMoneyDisplayOptions = {
+  locale?: string;
+};
+
 /** Presentation-only Decimal-string rounding for user-facing currency amounts. */
-export function formatFinanceMoneyDisplay(value: string, currency: string): string {
+export function formatFinanceMoneyDisplay(
+  value: string,
+  currency: string,
+  options?: FinanceMoneyDisplayOptions,
+): string {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) return `${currency} ${value}`;
   const fraction = match[3] ?? '';
@@ -7,7 +15,8 @@ export function formatFinanceMoneyDisplay(value: string, currency: string): stri
   if ((fraction[2] ?? '0') >= '5') scaled = incrementDigits(scaled);
   const whole = scaled.slice(0, -2) || '0';
   const cents = scaled.slice(-2).padStart(2, '0');
-  return `${currency} ${match[1]}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${cents}`;
+  const separators = options?.locale ? localeSeparators(options.locale) : { group: ',', decimal: '.' };
+  return `${currency} ${match[1]}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, separators.group)}${separators.decimal}${cents}`;
 }
 
 /** Adds decimal strings exactly for display-only totals; persisted purchase amounts remain authoritative. */
@@ -44,4 +53,15 @@ function incrementDigits(value: string): string {
 
 function nextDigit(value: string): string {
   return { '0': '1', '1': '2', '2': '3', '3': '4', '4': '5', '5': '6', '6': '7', '7': '8', '8': '9' }[value] ?? value;
+}
+
+function localeSeparators(locale: string): { group: string; decimal: string } {
+  const parts = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).formatToParts(1000.5);
+  return {
+    group: parts.find((part) => part.type === 'group')?.value ?? ',',
+    decimal: parts.find((part) => part.type === 'decimal')?.value ?? '.',
+  };
 }

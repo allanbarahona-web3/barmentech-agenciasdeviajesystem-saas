@@ -18,13 +18,14 @@ import {
   type BaggageType,
   getSelectedAdditionalServicesParticipants,
 } from '@/lib/additional-services-temporary-store';
+import { BAGGAGE_NAMES } from '@/shared/additional-services/commercial-service-labels';
 import { useTemporaryAdditionalServiceEditCleanup } from '@/lib/use-temporary-additional-service-edit-cleanup';
 import styles from './baggage-form.module.css';
 
-const BAGGAGE_OPTIONS: Array<{ value: BaggageType; label: string }> = [
-  { value: 'CARRY_ON', label: 'Carry On' },
-  { value: 'HAND_BAGGAGE', label: 'Equipaje de Mano' },
-  { value: 'CHECKED_BAGGAGE', label: 'Equipaje Documentado' },
+const BAGGAGE_OPTIONS: BaggageType[] = [
+  'CARRY_ON',
+  'HAND_BAGGAGE',
+  'CHECKED_BAGGAGE',
 ];
 
 const TRIP_SCOPE_OPTIONS: Array<{
@@ -157,14 +158,14 @@ export default function BaggageAdditionalFormPage() {
                 </legend>
                 <div className={styles.options}>
                   {BAGGAGE_OPTIONS.map((option) => (
-                    <label className={styles.option} key={option.value}>
+                    <label className={styles.option} key={option}>
                       <input
                         className={styles.checkbox}
                         type="checkbox"
-                        checked={baggageTypes.includes(option.value)}
-                        onChange={() => toggleBaggageType(option.value)}
+                        checked={baggageTypes.includes(option)}
+                        onChange={() => toggleBaggageType(option)}
                       />
-                      {option.label}
+                      {BAGGAGE_NAMES[option]}
                     </label>
                   ))}
                 </div>

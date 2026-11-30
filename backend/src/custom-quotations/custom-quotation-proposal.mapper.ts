@@ -35,6 +35,7 @@ export class CustomQuotationProposalMapper {
       paymentTermValue: version.paymentTermValue,
       paymentTermUnit: version.paymentTermUnit,
       commercialObservations: version.commercialObservations,
+      quotationDisclaimer: version.quotationDisclaimer,
       currency: version.currency,
       finalSellingPrice: decimalString(version.finalSellingPrice),
     };

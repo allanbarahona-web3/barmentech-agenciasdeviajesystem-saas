@@ -25,6 +25,7 @@ import {
 import { StorageService } from "../storage/storage.service";
 import { CommercialProposalStatus } from "./enums";
 import { resolveTenantTimeZone } from "../common/utils/tenant-timezone";
+import { resolveTenantQuotationDisclaimer } from "../tenant/tenant-quotation-disclaimer";
 import {
   ADDITIONAL_SERVICES_REPOSITORY,
   AdditionalServicesRepository,
@@ -64,6 +65,7 @@ export class CommercialProposalPdfService {
       company,
       generatedAt,
       resolveTenantTimeZone(settings.timeZone),
+      resolveTenantQuotationDisclaimer(settings.quotationDisclaimer),
     );
   }
 

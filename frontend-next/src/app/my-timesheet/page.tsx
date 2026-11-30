@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { getStoredSession } from '@/lib/auth-api';
 import { canViewTimesheet } from '@/lib/attendance-permissions';
 import { getAttendanceMySummary, getAttendanceMyEntries } from '@/lib/attendance-api';
+import { formatAttendanceState } from '@/lib/attendance-labels';
 import { LoadingModal } from '@/components/loading-modal';
 import { CorrectionsModal } from '@/components/corrections-modal';
 import { addCalendarDays, formatBusinessDate, tenantCalendarToday } from '@/shared/regional';
@@ -187,7 +188,7 @@ export default function MyTimesheetPage() {
                 <td className="py-2 pr-3">
                   {formatBusinessDate(entry.date)}
                 </td>
-                <td className="py-2 pr-3 font-medium">{entry.type}</td>
+                <td className="py-2 pr-3 font-medium">{formatAttendanceState(entry.type)}</td>
                 <td className="py-2 pr-3">{formatTenantDateTime(entry.clockIn)}</td>
                 <td className="py-2 pr-3">{entry.clockOut ? formatTenantDateTime(entry.clockOut) : '-'}</td>
                 <td className="py-2 pr-3">{entry.type === 'OFF' ? '-' : formatDuration(entry.duration)}</td>

@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { ContractsWizard } from "@/features/contracts-form/wizard/ContractsWizard";
-import { getStoredToken, type AuthSession } from "@/lib/auth-api";
+import { getHomeRouteForRole, getStoredToken, type AuthSession } from "@/lib/auth-api";
 import { AUTH_SESSION_KEY } from "@/lib/runtime-config";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useSyncExternalStore } from "react";
@@ -75,8 +75,9 @@ function ContractsPageContent() {
       return;
     }
 
-    if (String(session?.user?.role || "").toUpperCase() === "ADMIN") {
-      router.replace("/reports");
+    const role = String(session?.user?.role || "").toUpperCase();
+    if (role !== "AGENT") {
+      router.replace(getHomeRouteForRole(role));
     }
   }, [router, session?.user?.role, token]);
 
@@ -90,11 +91,11 @@ function ContractsPageContent() {
     );
   }
 
-  if (String(session?.user?.role || "").toUpperCase() === "ADMIN") {
+  if (String(session?.user?.role || "").toUpperCase() !== "AGENT") {
     return (
       <main className="app-shell">
         <section className="card contracts-card">
-          <p>Redirigiendo a panel administrativo...</p>
+          <p>Redirigiendo a una sección autorizada...</p>
         </section>
       </main>
     );

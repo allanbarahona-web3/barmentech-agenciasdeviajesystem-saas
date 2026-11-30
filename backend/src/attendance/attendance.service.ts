@@ -754,6 +754,8 @@ export class AttendanceService {
       const minutes = (entry.duration || 0) / 60;
       switch (entry.type) {
         case 'WORKING':
+        case 'SOCIAL_MEDIA':
+        case 'PERSONAL_TIME':
           totals.workingMin += minutes;
           break;
         case 'MEETING':

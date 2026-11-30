@@ -7,6 +7,10 @@ import {
   DEFAULT_TENANT_TIME_ZONE,
   normalizeTenantTimeZone,
 } from '../common/utils/tenant-timezone';
+import {
+  normalizeTenantQuotationDisclaimer,
+  resolveTenantQuotationDisclaimer,
+} from './tenant-quotation-disclaimer';
 import * as sharp from 'sharp';
 
 export interface ResolvedTenant {
@@ -234,6 +238,7 @@ export class TenantService {
           emailVerified: true,
           primaryColor: true,
           secondaryColor: true,
+          quotationDisclaimer: true,
           contactPhone: true,
           contactWhatsApp: true,
           contactEmail: true,
@@ -261,6 +266,9 @@ export class TenantService {
 
     return {
       ...tenant,
+      quotationDisclaimer: resolveTenantQuotationDisclaimer(
+        tenant.quotationDisclaimer,
+      ),
       accountingCurrencyCode: billingConfiguration?.accountingCurrencyCode ?? null,
       timeZone: billingConfiguration?.fiscalTimezone ?? DEFAULT_TENANT_TIME_ZONE,
     };
@@ -271,7 +279,17 @@ export class TenantService {
    */
   async updateTenantConfig(tenantId: string, dto: UpdateTenantConfigDto) {
     // Extraer campos de email
-    const { fromEmail, replyToEmail, accountingCurrencyCode, timeZone } = dto;
+    const {
+      fromEmail,
+      replyToEmail,
+      accountingCurrencyCode,
+      timeZone,
+      quotationDisclaimer,
+    } = dto;
+    const normalizedQuotationDisclaimer =
+      quotationDisclaimer === undefined
+        ? undefined
+        : normalizeTenantQuotationDisclaimer(quotationDisclaimer);
 
     const normalizedTimeZone =
       timeZone === undefined ? undefined : normalizeTenantTimeZone(timeZone);
@@ -322,6 +340,9 @@ export class TenantService {
       data: {
         primaryColor: dto.primaryColor,
         secondaryColor: dto.secondaryColor,
+        ...(quotationDisclaimer !== undefined && {
+          quotationDisclaimer: normalizedQuotationDisclaimer,
+        }),
         // Actualizar emails solo si están presentes (undefined = no cambiar, null = borrar)
         ...(fromEmail !== undefined && { fromEmail: fromEmail }),
         ...(replyToEmail !== undefined && { replyToEmail: replyToEmail }),
@@ -350,6 +371,7 @@ export class TenantService {
         name: true,
         primaryColor: true,
         secondaryColor: true,
+        quotationDisclaimer: true,
         fromEmail: true,
         replyToEmail: true,
         emailVerified: true,
@@ -384,6 +406,9 @@ export class TenantService {
     this.logger.log(`✅ Configuración actualizada para tenant: ${updated.name}`);
     return {
       ...updated,
+      quotationDisclaimer: resolveTenantQuotationDisclaimer(
+        updated.quotationDisclaimer,
+      ),
       accountingCurrencyCode:
         accountingCurrencyCode === undefined
           ? undefined

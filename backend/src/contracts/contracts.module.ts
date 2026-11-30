@@ -6,6 +6,7 @@ import { StorageModule } from "../storage/storage.module";
 import { TravelPricingModule } from "../travel-pricing/travel-pricing.module";
 import { TravelPackagesModule } from "../travel-packages/travel-packages.module";
 import { FinanceModule } from "../finance/finance.module";
+import { CostEngineModule } from "../cost-engine/cost-engine.module";
 import { ContractsController } from "./contracts.controller";
 import { ContractsService } from "./contracts.service";
 import { ContractsEmailsService } from "./contracts-emails.service";
@@ -25,7 +26,7 @@ import {
 } from "./jobs";
 
 @Module({
-  imports: [EmailModule, CustomersModule, DocumentsModule, StorageModule, TravelPricingModule, TravelPackagesModule, FinanceModule],
+  imports: [EmailModule, CustomersModule, DocumentsModule, StorageModule, TravelPricingModule, TravelPackagesModule, FinanceModule, CostEngineModule],
   controllers: [ContractsController],
   providers: [
     ContractsService,

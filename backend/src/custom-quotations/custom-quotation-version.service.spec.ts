@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import { DEFAULT_TENANT_QUOTATION_DISCLAIMER } from "../tenant/tenant-quotation-disclaimer";
 import { CustomQuotationVersionService } from "./custom-quotation-version.service";
 
 const actor = { userId: "agent-a", name: "Agent A" };
@@ -18,6 +19,7 @@ describe("CustomQuotationVersionService", () => {
         cabysCode: "1234567890123", unitOfMeasureCode: "Unid", taxCode: "01", taxRateCode: "08",
         fiscalTaxPercentage: "13.0000",
         title: "Viaje corporativo",
+        quotationDisclaimer: DEFAULT_TENANT_QUOTATION_DISCLAIMER,
         recipientFullName: "Cliente A", recipientEmail: "cliente@example.test",
         recipientPhone: "8888-8888", recipientCompanyName: null,
       }),
@@ -43,6 +45,32 @@ describe("CustomQuotationVersionService", () => {
     }));
     expect(c.tx.salesOrder).toBeUndefined();
     expect(c.tx.billingDocument).toBeUndefined();
+  });
+
+  it("captures the resolved tenant quotation disclaimer inside each immutable version", async () => {
+    const defaultDisclaimer = context();
+    prepareIssuableQuotation(defaultDisclaimer);
+    defaultDisclaimer.tx.tenant.findUnique.mockResolvedValue({ quotationDisclaimer: null });
+
+    await defaultDisclaimer.service.issue("tenant-a", "quotation-a", actor);
+
+    expect(defaultDisclaimer.tx.tenant.findUnique).toHaveBeenCalledWith({
+      where: { id: "tenant-a" },
+      select: { quotationDisclaimer: true },
+    });
+    expect(defaultDisclaimer.tx.customQuotationVersion.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ quotationDisclaimer: DEFAULT_TENANT_QUOTATION_DISCLAIMER }),
+    }));
+
+    const customDisclaimer = context();
+    prepareIssuableQuotation(customDisclaimer);
+    customDisclaimer.tx.tenant.findUnique.mockResolvedValue({ quotationDisclaimer: "Tarifas sujetas a confirmación.\nNo incluye visados." });
+
+    await customDisclaimer.service.issue("tenant-a", "quotation-a", actor);
+
+    expect(customDisclaimer.tx.customQuotationVersion.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ quotationDisclaimer: "Tarifas sujetas a confirmación.\nNo incluye visados." }),
+    }));
   });
 
   it("does not let later draft or fiscal source changes alter the persisted snapshots", async () => {
@@ -429,6 +457,7 @@ function context() {
     customQuotationVersion: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue(issuedVersion()) },
     customQuotationVersionLine: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
     customQuotationComponentFiscalClassification: { findMany: jest.fn().mockResolvedValue([]) },
+    tenant: { findUnique: jest.fn().mockResolvedValue({ quotationDisclaimer: null }) },
   } as any;
   const prisma = { $transaction: jest.fn(async (work: (value: typeof tx) => Promise<unknown>) => work(tx)) };
   const currentCosts = { read: jest.fn().mockResolvedValue({ costingProjectId: "project-a", baseCurrency: "USD", authoritativeTotalCost: "1000.00000" }) };

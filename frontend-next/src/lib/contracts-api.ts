@@ -144,6 +144,8 @@ type ArchiveContractResult = {
   pdfUrl: string | null; // Null para viajes internos
 };
 
+type ContractApiError = Error & { code?: string; status?: number };
+
 type SigningLinkResult = {
   contractId: string;
   contractNumber: string;
@@ -287,7 +289,11 @@ export const archiveContract = async (input: ArchiveContractInput): Promise<Arch
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(parseErrorMessage(payload, "No se pudo guardar el contrato."));
+    const error = new Error(parseErrorMessage(payload, "No se pudo guardar el contrato.")) as ContractApiError;
+    const code = (payload as { code?: unknown }).code;
+    error.code = typeof code === "string" ? code : undefined;
+    error.status = response.status;
+    throw error;
   }
 
   return payload as ArchiveContractResult;

@@ -9,11 +9,10 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { FormField } from '@/components/patterns/form-field';
 import { correctAttendanceEntry, type AttendanceAdminListItem } from '@/lib/attendance-api';
+import { ATTENDANCE_STATE_OPTIONS, formatAttendanceState } from '@/lib/attendance-labels';
 import { formatBusinessDateTime, formatTenantDateTimeInput, tenantDateTimeInputToUtc } from '@/shared/regional';
 import { useTenantRegional } from '@/shared/regional/tenant-regional-provider';
 import { LoadingModal } from './loading-modal';
-
-const ATTENDANCE_STATES = ['WORKING', 'MEETING', 'BREAK1', 'LUNCH', 'BREAK2', 'BREAK3', 'OT', 'OFF'];
 
 interface CorrectionEditModalProps {
   entryId: string | null;
@@ -158,7 +157,7 @@ export function CorrectionEditModal({ entryId, entry, isOpen, onClose, onSuccess
 
               <FormField htmlFor="attendance-correction-state" label="Estado">
                 <Select id="attendance-correction-state" value={formData.type} onChange={(event) => setFormData({ ...formData, type: event.target.value })}>
-                  {ATTENDANCE_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
+                  {ATTENDANCE_STATE_OPTIONS.map((state) => <option key={state} value={state}>{formatAttendanceState(state)}</option>)}
                 </Select>
               </FormField>
 

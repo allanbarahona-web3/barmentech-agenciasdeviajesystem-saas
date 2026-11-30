@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getStoredSession, getHomeRouteForRole } from "@/lib/auth-api";
 import { getAvailableTravelPackages, type TravelPackage } from "@/lib/travel-packages-api";
@@ -10,6 +10,10 @@ import { ConfirmModal } from "@/components/confirm-modal";
 import { PageLoader } from "@/components/loading-spinner";
 import { formatBusinessDate } from "@/shared/regional";
 import { formatTravelCommercialPrice } from "@/lib/travel-commercial-price";
+import { AirfareDailyTaskDialog } from "@/features/cost-engine/airfare-daily-task-dialog";
+import { AirfareFreshnessCardNotice } from "@/features/cost-engine/airfare-freshness-card-notice";
+import { useAirfareFreshnessCards } from "@/features/cost-engine/use-airfare-freshness-cards";
+import type { AirfareTravelSource } from "@/lib/cost-engine-api";
 
 const getProgressColor = (percentage: number): string => {
   if (percentage >= 86) return "#ef4444"; // Rojo
@@ -37,6 +41,8 @@ function TripsPageContent() {
   const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [packages, setPackages] = useState<TravelPackage[]>([]);
+  const [role, setRole] = useState("");
+  const [airfareSource, setAirfareSource] = useState<AirfareTravelSource | null>(null);
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
     title: string;
@@ -61,7 +67,7 @@ function TripsPageContent() {
   };
 
   const extractErrorMessage = (error: unknown, fallback: string) => {
-    const rawMessage = String((error as any)?.message || "").trim();
+    const rawMessage = error instanceof Error ? error.message.trim() : "";
     if (!rawMessage) {
       return fallback;
     }
@@ -89,6 +95,7 @@ function TripsPageContent() {
     }
 
     const role = String(session.user.role || "").toUpperCase();
+    setRole(role);
     // Solo agentes y roles operativos pueden ver esta página
     if (!["AGENT", "AGENTE", "OPERATIONS", "OPERACIONES", "VENTAS"].includes(role)) {
       router.replace(getHomeRouteForRole(role));
@@ -111,14 +118,27 @@ function TripsPageContent() {
     }
   };
 
-  const handleSelectTrip = (pkg: TravelPackage) => {
+  const isAgent = role === "AGENT";
+  const airfareSources = useMemo(
+    () => isAgent
+      ? packages
+        .filter((pkg) => pkg.status === "OPEN" && pkg.commercialPriceStatus !== "PENDING")
+        .map((pkg) => ({ sourceTravelType: "TRAVEL_PACKAGE" as const, sourceTravelId: pkg.id }))
+      : [],
+    [isAgent, packages],
+  );
+  const airfareFreshness = useAirfareFreshnessCards(airfareSources, isAgent);
+
+  const handleSelectTrip = async (pkg: TravelPackage) => {
     // Solo permitir click si el viaje está OPEN
     if (pkg.status !== "OPEN") return;
     if (pkg.commercialPriceStatus === "PENDING") {
       showWarningModal("Precio pendiente", "Este viaje aún no tiene un precio comercial publicado.");
       return;
     }
-    
+    if (!isAgent) return;
+    const source = { sourceTravelType: "TRAVEL_PACKAGE" as const, sourceTravelId: pkg.id };
+    if (!await airfareFreshness.refresh(source)) return;
     // Redirigir al formulario de contratos con el travelPackageId
     router.push(`/contracts?travelPackageId=${pkg.id}`);
   };
@@ -173,12 +193,15 @@ function TripsPageContent() {
             {packages.map((pkg) => {
               const percentage = Math.round((pkg.occupiedSlots / pkg.capacity) * 100);
               const statusInfo = getStatusBadge(pkg.status);
-              const isClickable = pkg.status === "OPEN";
+              const permitsContractEntry = pkg.status === "OPEN" && pkg.commercialPriceStatus !== "PENDING";
+              const source = { sourceTravelType: "TRAVEL_PACKAGE" as const, sourceTravelId: pkg.id };
+              const freshnessState = permitsContractEntry && isAgent ? airfareFreshness.stateFor(source) : null;
+              const isClickable = Boolean(isAgent && permitsContractEntry && freshnessState === "fresh");
 
               return (
                 <div
                   key={pkg.id}
-                  onClick={() => handleSelectTrip(pkg)}
+                  onClick={() => { void handleSelectTrip(pkg); }}
                   style={{
                     background: "white",
                     borderRadius: 14,
@@ -285,6 +308,12 @@ function TripsPageContent() {
                     </div>
                   )}
 
+                  {freshnessState ? <AirfareFreshnessCardNotice
+                    state={freshnessState}
+                    onUpdate={() => setAirfareSource(source)}
+                    onRetry={() => { void airfareFreshness.refresh(source); }}
+                  /> : null}
+
                   {/* Barra de progreso */}
                   <div style={{ marginBottom: 12 }}>
                     <div
@@ -343,6 +372,16 @@ function TripsPageContent() {
         )}
       </div>
     </main>
+    <AirfareDailyTaskDialog
+      isOpen={Boolean(airfareSource)}
+      status={null}
+      source={airfareSource}
+      onClose={() => setAirfareSource(null)}
+      onChanged={async () => {
+        await loadPackages();
+        if (airfareSource) await airfareFreshness.refresh(airfareSource);
+      }}
+    />
     </>
   );
 }

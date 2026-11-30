@@ -11,6 +11,7 @@ import type {
   AdditionalServiceOrderRecord,
 } from "./repositories";
 import type { AdditionalServiceDetails } from "./service-details";
+import { ADDITIONAL_SERVICE_BAGGAGE_LABELS } from "./baggage-labels";
 import { additionalServiceQuotationValidityCalendarDate } from "./additional-service-quotation-validity";
 import { tenantCalendarDateForInstant } from "../finance/tenant-fiscal-date";
 
@@ -18,12 +19,6 @@ type DetailDescriptor = {
   key: string;
   label: string;
   format?: (value: unknown) => string;
-};
-
-const BAGGAGE_LABELS: Readonly<Record<string, string>> = {
-  CARRY_ON: "Equipaje de mano",
-  HAND_BAGGAGE: "Artículo personal",
-  CHECKED_BAGGAGE: "Equipaje documentado",
 };
 
 const TRIP_SCOPE_LABELS: Readonly<Record<string, string>> = {
@@ -88,7 +83,7 @@ const VISA_LABELS: Readonly<Record<string, string>> = {
 
 const DETAIL_DESCRIPTORS: Readonly<Record<string, readonly DetailDescriptor[]>> = {
   BAGGAGE: [
-    { key: "baggageTypes", label: "Tipo de equipaje", format: (value) => joinLabels(value, BAGGAGE_LABELS) },
+    { key: "baggageTypes", label: "Tipo de equipaje", format: (value) => joinLabels(value, ADDITIONAL_SERVICE_BAGGAGE_LABELS) },
     { key: "tripScope", label: "Alcance", format: (value) => label(value, TRIP_SCOPE_LABELS) },
     { key: "pieceQuantity", label: "Cantidad de piezas" },
     { key: "weightKg", label: "Peso por pieza (kg)" },
@@ -193,6 +188,7 @@ export class CommercialProposalPdfMapper {
     company: CommercialProposalPdfCompanyDto,
     generatedAt: Date = order.createdAt,
     tenantTimeZone: string = "UTC",
+    quotationDisclaimer: string | null = null,
   ): CommercialProposalPdfDto {
     const customer = this.findCustomer(order);
 
@@ -238,6 +234,7 @@ export class CommercialProposalPdfMapper {
         termUnit: order.paymentTermUnit,
       },
       observations: order.commercialObservations,
+      quotationDisclaimer,
       subtotal: order.commercialSubtotal,
       vatTotal: order.totalVat,
       total: order.totalSellingPrice,

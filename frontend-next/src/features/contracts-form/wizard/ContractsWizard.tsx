@@ -2,7 +2,7 @@
 
 import { ContractsForm } from "@/features/contracts-form/ContractsForm";
 import AttachmentViewer from "@/components/attachment-viewer";
-import { useState, useRef, useMemo, useEffect } from "react";
+import { useCallback, useState, useRef, useMemo, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { contractsStepRegistry } from "@/features/contracts-form/wizard/registry";
 import { 
@@ -51,6 +51,9 @@ import {
 } from "@/features/contracts-form/published-pricing-display";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { useTenantRegional } from "@/shared/regional/tenant-regional-provider";
+import { ContractAirfareFreshnessGate, type ContractAirfareRecoveryRef } from "@/features/contracts-form/contract-airfare-freshness-gate";
+import { isContractAirfareFreshnessRequired } from "@/features/contracts-form/contract-airfare-freshness";
+import type { AirfareTravelSource } from "@/lib/cost-engine-api";
 
 /**
  * Contracts Wizard Props
@@ -178,6 +181,7 @@ function ContractsWizardContent({
   const loadedDraftIdRef = useRef("");
   const loadedTravelPackageIdRef = useRef("");
   const loadedInternalTripIdRef = useRef("");
+  const airfareRecoveryRef = useRef<(() => void) | null>(null) as ContractAirfareRecoveryRef;
 
   // ==================== URL SYNCHRONIZATION ====================
   // Sync currentStepId to URL query parameter
@@ -406,6 +410,13 @@ function ContractsWizardContent({
   const isMigrationMode = mode === "migration" || loadedTravelPackage?.travelType === "MIGRATION";
   const hasSelectedPackage = Boolean(initialTravelPackageId);
   const isInternalTrip = Boolean(initialInternalTripId);
+  const airfareSource = useMemo<AirfareTravelSource | null>(() => {
+    const internalTripId = String(initialInternalTripId || "").trim();
+    if (internalTripId) return { sourceTravelType: "INTERNAL_TRIP", sourceTravelId: internalTripId };
+    const travelPackageId = String(initialTravelPackageId || state.travelPackageId || "").trim();
+    return travelPackageId ? { sourceTravelType: "TRAVEL_PACKAGE", sourceTravelId: travelPackageId } : null;
+  }, [initialInternalTripId, initialTravelPackageId, state.travelPackageId]);
+  const airfareFreshnessEnabled = String(agent?.role || "").toUpperCase() === "AGENT";
   const packageFieldsLocked = hasSelectedPackage || isInternalTrip;
   const rangeMessage = useMemo(() => getDateRangeValidityMessage(state, todayIso), [state, todayIso]);
   const itineraryMessage = useMemo(() => getItineraryValidityMessage(state), [state]);
@@ -799,6 +810,43 @@ function ContractsWizardContent({
         setStatus(error instanceof Error ? error.message : "No se pudo cargar el viaje interno.");
       });
   }, [initialInternalTripId, initialDraftId]);
+
+  const refreshAuthoritativeTravelPrice = useCallback(async () => {
+    if (airfareSource?.sourceTravelType === "TRAVEL_PACKAGE") {
+      const travelPackage = await getTravelPackageById(airfareSource.sourceTravelId);
+      setLoadedTravelPackage(travelPackage);
+      setState((previous) => {
+        if (previous.travelPackageId !== airfareSource.sourceTravelId) return previous;
+        if (!isPricingPublished(travelPackage.commercialPriceStatus) || travelPackage.packagePrice === null) {
+          return { ...previous, travelPackageCommercialPriceStatus: travelPackage.commercialPriceStatus };
+        }
+        const pricePerPerson = String(travelPackage.packagePrice).trim();
+        const totalAmount = calculatePublishedPricingDisplayTotal(
+          pricePerPerson,
+          calculateContractDisplayPassengerQuantity({ companions: previous.companions, minors: previous.minors }),
+        );
+        return applyMoneyDerivedValues({
+          ...previous,
+          travelPackageCommercialPriceStatus: travelPackage.commercialPriceStatus,
+          pricePerPerson,
+          totalAmount: totalAmount ?? previous.totalAmount,
+        });
+      });
+      return;
+    }
+    if (airfareSource?.sourceTravelType === "INTERNAL_TRIP") {
+      const trip = await getInternalTripById(airfareSource.sourceTravelId);
+      setState((previous) => applyMoneyDerivedValues({
+        ...previous,
+        totalAmount: trip.price
+          ? String(typeof trip.price === "string" ? Number.parseFloat(trip.price).toFixed(2) : trip.price.toFixed(2))
+          : previous.totalAmount,
+        reservationAmount: trip.minReservation !== null && trip.minReservation !== undefined
+          ? String(typeof trip.minReservation === "string" ? Number.parseFloat(trip.minReservation).toFixed(2) : trip.minReservation.toFixed(2))
+          : previous.reservationAmount,
+      }));
+    }
+  }, [airfareSource]);
 
   // Auto-reserve contract number on mount
   useEffect(() => {
@@ -1394,6 +1442,11 @@ console.log("====================================");
       
       // Business validation errors should be displayed in modal
       const errorMessage = error instanceof Error ? error.message : "No se pudo completar el guardado del contrato.";
+      if (isContractAirfareFreshnessRequired(error)) {
+        airfareRecoveryRef.current?.();
+        setStatus("Airfare pendiente de actualización. Actualiza las tarifas aéreas de este viaje para continuar con contratos.");
+        return;
+      }
       
       // Check if this is a business validation error (e.g., identity mismatch)
       const isBusinessValidationError = 
@@ -1418,6 +1471,12 @@ console.log("====================================");
 
   return (
     <>
+      <ContractAirfareFreshnessGate
+        source={airfareSource}
+        enabled={airfareFreshnessEnabled}
+        recoveryRef={airfareRecoveryRef}
+        onRefreshAuthoritativePrice={refreshAuthoritativeTravelPrice}
+      >
       <ContractsForm
         agent={agent}
         initialDraftId={initialDraftId}
@@ -1503,6 +1562,7 @@ console.log("====================================");
       totalSteps={totalSteps}
       completedSteps={completedSteps}
     />
+      </ContractAirfareFreshnessGate>
       {attachmentViewerData && (
         <AttachmentViewer
           attachments={attachmentViewerData.attachments}

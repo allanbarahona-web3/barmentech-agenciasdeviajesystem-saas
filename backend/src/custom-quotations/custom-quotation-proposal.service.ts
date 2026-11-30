@@ -138,6 +138,7 @@ export class CustomQuotationProposalService {
           paymentTermValue: true,
           paymentTermUnit: true,
           commercialObservations: true,
+          quotationDisclaimer: true,
           recipientFullName: true,
           recipientEmail: true,
           recipientPhone: true,

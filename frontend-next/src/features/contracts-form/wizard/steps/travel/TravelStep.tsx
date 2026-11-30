@@ -1,5 +1,11 @@
 import type { ContractFormState } from "@/features/contracts-form/types";
 import { applyMoneyDerivedValues, syncTourDates, addDaysIso } from "@/features/contracts-form/utils";
+import { formatPublishedContractAmount } from "@/features/contracts-form/contract-money-display";
+import {
+  CONTRACT_LUGGAGE_OPTIONS,
+  selectedContractLuggageOptions,
+  updateContractLuggageClause,
+} from "@/features/contracts-form/luggage-clause";
 import { isPricingPublished } from "@/features/contracts-form/published-pricing-display";
 import {
   FINANCE_PAYMENT_METHOD_OPTIONS,
@@ -17,12 +23,6 @@ export interface TravelStepProps {
   onMoneyChange: (field: "totalAmount" | "reservationAmount" | "installmentCount", value: string) => void;
   onMoneyBlur: (field: "totalAmount" | "reservationAmount") => void;
 }
-
-const LUGGAGE_OPTIONS = [
-  "Equipaje de Mano",
-  "Carry On",
-  "Equipaje Documentado",
-];
 
 const LODGING_OPTIONS = [
   "Hotel con Desayunos",
@@ -61,38 +61,16 @@ export function TravelStep({
   const isCash = state.paymentConditionType === "CASH";
   const isCredit = state.paymentConditionType === "CREDIT";
   const pricingPublished = isPricingPublished(state.travelPackageCommercialPriceStatus);
+  const publishedPricePerPerson = formatPublishedContractAmount(state.pricePerPerson, "USD");
+  const publishedTotalAmount = formatPublishedContractAmount(state.totalAmount, "USD");
 
-  // Parse selected luggage types from luggageClause
-  const parseLuggageSelection = (): Set<string> => {
-    const clause = state.luggageClause.trim();
-    if (!clause) return new Set();
+  const selectedLuggage = selectedContractLuggageOptions(state.luggageClause);
 
-    // Split by " + " to detect multiple selections
-    const parts = clause.split(" + ").map(p => p.trim());
-    const selected = new Set<string>();
-
-    for (const part of parts) {
-      if (LUGGAGE_OPTIONS.includes(part)) {
-        selected.add(part);
-      }
-    }
-
-    return selected;
-  };
-
-  const selectedLuggage = parseLuggageSelection();
-
-  const handleLuggageCheckChange = (option: string, checked: boolean) => {
-    const newSelected = new Set(selectedLuggage);
-    
-    if (checked) {
-      newSelected.add(option);
-    } else {
-      newSelected.delete(option);
-    }
-
-    const clause = Array.from(newSelected).join(" + ");
-    setState((prev) => ({ ...prev, luggageClause: clause }));
+  const handleLuggageCheckChange = (option: (typeof CONTRACT_LUGGAGE_OPTIONS)[number], checked: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      luggageClause: updateContractLuggageClause(prev.luggageClause, option, checked),
+    }));
   };
 
   // Parse selected lodging types
@@ -351,7 +329,7 @@ export function TravelStep({
             borderRadius: "6px",
             border: "1px solid #e5e7eb"
           }}>
-            {LUGGAGE_OPTIONS.map((option) => {
+            {CONTRACT_LUGGAGE_OPTIONS.map((option) => {
               const isChecked = selectedLuggage.has(option);
               return (
                 <label 
@@ -410,17 +388,17 @@ export function TravelStep({
 
         {pricingPublished ? (
           <label>
-            Precio publicado por persona USD
-            <input value={state.pricePerPerson || ""} readOnly />
+            Precio publicado por persona (USD)
+            <input value={publishedPricePerPerson} readOnly />
           </label>
         ) : null}
 
         <label>
-          {pricingPublished ? "Monto total USD (precio publicado)" : "Monto total USD"}
+          {pricingPublished ? "Monto total (USD, precio publicado)" : "Monto total USD"}
           <input
-            type="number"
+            type={pricingPublished ? "text" : "number"}
             step={pricingPublished ? "0.00001" : "0.01"}
-            value={state.totalAmount}
+            value={pricingPublished ? publishedTotalAmount : state.totalAmount}
             placeholder="Ej. 1250.00"
             readOnly={pricingPublished}
             onChange={pricingPublished ? undefined : (event) => onMoneyChange("totalAmount", event.target.value)}

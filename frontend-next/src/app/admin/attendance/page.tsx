@@ -17,6 +17,7 @@ import {
   type AttendanceEmployeeOption,
   type AttendanceState,
 } from '@/lib/attendance-api';
+import { ATTENDANCE_STATE_OPTIONS, formatAttendanceState } from '@/lib/attendance-labels';
 import { AdminAttendanceCorrectionsDialog } from '@/components/admin-attendance-corrections-dialog';
 import { CorrectionEditModal } from '@/components/correction-edit-modal';
 import { LoadingModal } from '@/components/loading-modal';
@@ -39,6 +40,7 @@ const getDefaultAttendanceFilters = (timeZone: string): AttendanceFilters => {
     startDate: addCalendarDays(endDate, -7),
     endDate,
     userId: '',
+    type: '' as const,
   };
 };
 const ATTENDANCE_PAGE_SIZE = 50;
@@ -47,17 +49,20 @@ type AttendanceFilters = {
   startDate: string;
   endDate: string;
   userId: string;
+  type: AttendanceState | '';
 };
 
-const ATTENDANCE_STATE_PRESENTATION: Record<AttendanceState, { label: string; variant: 'success' | 'warning' | 'info' | 'secondary' }> = {
-  WORKING: { label: 'Trabajando', variant: 'success' },
-  MEETING: { label: 'En reunión', variant: 'info' },
-  BREAK1: { label: 'Descanso 1', variant: 'warning' },
-  LUNCH: { label: 'Almuerzo', variant: 'warning' },
-  BREAK2: { label: 'Descanso 2', variant: 'warning' },
-  BREAK3: { label: 'Descanso 3', variant: 'warning' },
-  OT: { label: 'Horas extra', variant: 'info' },
-  OFF: { label: 'Fuera', variant: 'secondary' },
+const ATTENDANCE_STATE_VARIANTS: Record<AttendanceState, 'success' | 'warning' | 'info' | 'secondary'> = {
+  WORKING: 'success',
+  SOCIAL_MEDIA: 'success',
+  PERSONAL_TIME: 'success',
+  MEETING: 'info',
+  BREAK1: 'warning',
+  LUNCH: 'warning',
+  BREAK2: 'warning',
+  BREAK3: 'warning',
+  OT: 'info',
+  OFF: 'secondary',
 };
 
 const formatDuration = (seconds: number | null): string => {
@@ -71,8 +76,7 @@ const formatDuration = (seconds: number | null): string => {
 };
 
 function AttendanceStateBadge({ state }: { state: AttendanceState }) {
-  const presentation = ATTENDANCE_STATE_PRESENTATION[state] || { label: state, variant: 'secondary' as const };
-  return <Badge variant={presentation.variant}>{presentation.label}</Badge>;
+  return <Badge variant={ATTENDANCE_STATE_VARIANTS[state]}>{formatAttendanceState(state)}</Badge>;
 }
 
 export default function AdminAttendancePage() {
@@ -98,10 +102,12 @@ export default function AdminAttendancePage() {
   const [isCorrectionsModalOpen, setIsCorrectionsModalOpen] = useState(false);
   const [employeeOptions, setEmployeeOptions] = useState<AttendanceEmployeeOption[]>([]);
   const [filterEmployeeId, setFilterEmployeeId] = useState('');
+  const [filterState, setFilterState] = useState<AttendanceState | ''>('');
   const [appliedFilters, setAppliedFilters] = useState<AttendanceFilters>({
     startDate: '',
     endDate: '',
     userId: '',
+    type: '',
   });
   const [isConfigSheetOpen, setIsConfigSheetOpen] = useState(false);
   const entriesRequestControllerRef = useRef<AbortController | null>(null);
@@ -125,6 +131,7 @@ export default function AdminAttendancePage() {
           startDate: filters.startDate || undefined,
           endDate: filters.endDate || undefined,
           userId: filters.userId || undefined,
+          type: filters.type || undefined,
         }, { signal: controller.signal });
 
         if (requestGeneration !== entriesRequestGenerationRef.current) {
@@ -247,6 +254,7 @@ export default function AdminAttendancePage() {
         startDate,
         endDate,
         userId: filterEmployeeId,
+        type: filterState,
       };
       setAppliedFilters(nextFilters);
       setPage(1);
@@ -266,6 +274,7 @@ export default function AdminAttendancePage() {
     setLoadingModalMessage('Restableciendo filtros...');
 
     setFilterEmployeeId('');
+    setFilterState('');
     setStartDate(defaults.startDate);
     setEndDate(defaults.endDate);
     setPage(1);
@@ -275,6 +284,7 @@ export default function AdminAttendancePage() {
         startDate: defaults.startDate,
         endDate: defaults.endDate,
         userId: '',
+        type: '' as const,
       };
       setAppliedFilters(nextFilters);
       await loadEntries(1, nextFilters);
@@ -306,13 +316,19 @@ export default function AdminAttendancePage() {
               ))}
             </Select>
           </FormField>
+          <FormField className="xl:col-span-2" htmlFor="attendance-filter-state" label="Estado">
+            <Select id="attendance-filter-state" value={filterState} onChange={(event) => setFilterState(event.target.value as AttendanceState | '')}>
+              <option value="">Todos</option>
+              {ATTENDANCE_STATE_OPTIONS.map((state) => <option key={state} value={state}>{formatAttendanceState(state)}</option>)}
+            </Select>
+          </FormField>
           <FormField className="xl:col-span-2" htmlFor="attendance-filter-start" label="Fecha de inicio">
             <Input id="attendance-filter-start" type="date" value={startDate} disabled={!isConfigured} onChange={(event) => setStartDate(event.target.value)} />
           </FormField>
           <FormField className="xl:col-span-2" htmlFor="attendance-filter-end" label="Fecha de fin">
             <Input id="attendance-filter-end" type="date" value={endDate} disabled={!isConfigured} onChange={(event) => setEndDate(event.target.value)} />
           </FormField>
-          <div className="flex items-end gap-2 xl:col-span-5">
+          <div className="flex items-end gap-2 xl:col-span-3">
             <Button type="button" disabled={!isConfigured || !startDate || !endDate} onClick={() => void searchEntries()}><Search aria-hidden="true" />Buscar</Button>
             <Button type="button" variant="outline" disabled={!isConfigured} onClick={() => void clearFilters()}><RotateCcw aria-hidden="true" />Limpiar</Button>
           </div>

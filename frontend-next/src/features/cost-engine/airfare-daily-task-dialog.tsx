@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { useTenantDateTimeFormatter } from "@/shared/regional/tenant-regional-pr
 import {
   type AirfareDailyStatus,
   type AirfareDailyTask,
+  type AirfareTravelSource,
   listAgentAirfareDailyTasks,
   registerAgentAirfareDailyAuthority,
   retryAgentAirfareEvidence,
@@ -23,53 +24,112 @@ import {
   markAirfareDailyTaskUpdated,
   type AirfareDailyTaskGroup,
 } from "./airfare-daily-task-groups";
+import { createAirfareDailyTaskPageLoader } from "./airfare-daily-task-page-loader";
 
 const MONEY_PATTERN = /^\d+(?:\.\d{1,5})?$/;
 
 type Props = {
   isOpen: boolean;
   status: AirfareDailyStatus | null;
+  source?: AirfareTravelSource | null;
   onClose: () => void;
   onChanged: () => Promise<void>;
 };
 
-export function AirfareDailyTaskDialog({ isOpen, status, onClose, onChanged }: Props) {
+export function AirfareDailyTaskDialog({ isOpen, status, source = null, onClose, onChanged }: Props) {
   const [tasks, setTasks] = useState<AirfareDailyTask[]>([]);
   const [taskGroups, setTaskGroups] = useState<AirfareDailyTaskGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [selectedTask, setSelectedTask] = useState<AirfareDailyTask | null>(null);
   const [notice, setNotice] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [tripNameInput, setTripNameInput] = useState("");
+  const [activeTripName, setActiveTripName] = useState<string | undefined>();
+  const pageRef = useRef(1);
+  const activeTripNameRef = useRef<string | undefined>(undefined);
+  const activeSourceRef = useRef<AirfareTravelSource | undefined>(undefined);
+  const visibleRequestRef = useRef(0);
+  const pageLoaderRef = useRef<ReturnType<typeof createAirfareDailyTaskPageLoader<AirfareDailyTask>> | null>(null);
 
-  const refreshTasks = useCallback(async (initializeGroups = false) => {
+  if (!pageLoaderRef.current) {
+    pageLoaderRef.current = createAirfareDailyTaskPageLoader(listAgentAirfareDailyTasks);
+  }
+
+  const refreshTasks = useCallback(async (
+    requestedPage = pageRef.current,
+    tripName = activeTripNameRef.current,
+    exactSource = activeSourceRef.current,
+  ) => {
+    const visibleRequest = ++visibleRequestRef.current;
     setLoading(true);
     setLoadError("");
     try {
-      const response = await listAgentAirfareDailyTasks(1, 20);
+      const response = await pageLoaderRef.current!.load(requestedPage, tripName, exactSource);
+      if (!response || visibleRequest !== visibleRequestRef.current) return null;
+
       setTasks(response.tasks);
-      if (initializeGroups) setTaskGroups(groupAirfareDailyTasks(response.tasks));
-      return response.tasks;
+      setTaskGroups(groupAirfareDailyTasks(response.tasks));
+      pageRef.current = response.page;
+      setPage(response.page);
+      setTotalPages(Math.max(1, response.totalPages));
+      return response;
     } catch (error) {
-      setLoadError(message(error, "No se pudieron cargar las tarifas pendientes."));
+      if (visibleRequest === visibleRequestRef.current) {
+        setLoadError(message(error, "No se pudieron cargar las tarifas pendientes."));
+      }
       return null;
     } finally {
-      setLoading(false);
+      if (visibleRequest === visibleRequestRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (!isOpen) {
+      pageLoaderRef.current!.invalidate();
+      visibleRequestRef.current += 1;
       setSelectedTask(null);
       setNotice("");
       setTaskGroups([]);
+      setTasks([]);
+      setTripNameInput("");
+      activeTripNameRef.current = undefined;
+      setActiveTripName(undefined);
+      activeSourceRef.current = undefined;
+      pageRef.current = 1;
+      setPage(1);
+      setTotalPages(1);
+      setLoading(false);
       return;
     }
-    void refreshTasks(true);
-  }, [isOpen, refreshTasks]);
+    activeSourceRef.current = source ?? undefined;
+    activeTripNameRef.current = undefined;
+    setTripNameInput("");
+    setActiveTripName(undefined);
+    pageRef.current = 1;
+    void refreshTasks(1, undefined, source ?? undefined);
+  }, [isOpen, refreshTasks, source]);
 
   const close = () => {
     setSelectedTask(null);
     onClose();
+  };
+
+  const applyTripName = () => {
+    const tripName = tripNameInput.trim() || undefined;
+    activeTripNameRef.current = tripName;
+    setActiveTripName(tripName);
+    pageRef.current = 1;
+    void refreshTasks(1, tripName);
+  };
+
+  const clearTripName = () => {
+    setTripNameInput("");
+    activeTripNameRef.current = undefined;
+    setActiveTripName(undefined);
+    pageRef.current = 1;
+    void refreshTasks(1, undefined);
   };
 
   return (
@@ -87,16 +147,35 @@ export function AirfareDailyTaskDialog({ isOpen, status, onClose, onChanged }: P
           <Badge variant="success">Actualizadas hoy: {status?.registeredToday ?? 0}</Badge>
         </div>
 
+        {!source ? <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <label className="grid flex-1 gap-1 text-sm font-medium" htmlFor="airfare-trip-name">
+            Buscar viaje
+            <Input id="airfare-trip-name" value={tripNameInput} onChange={(event) => setTripNameInput(event.target.value)} placeholder="Nombre del viaje" disabled={loading || Boolean(selectedTask)} />
+          </label>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={applyTripName} disabled={loading || Boolean(selectedTask)}>Buscar</Button>
+            {activeTripName ? <Button type="button" variant="outline" onClick={clearTripName} disabled={loading || Boolean(selectedTask)}>Limpiar</Button> : null}
+          </div>
+        </div> : null}
+
         {notice ? <Alert variant="info"><AlertTitle>Tarifas actualizadas</AlertTitle><AlertDescription>{notice}</AlertDescription></Alert> : null}
         {loadError ? <Alert variant="destructive"><AlertTitle>No se pudo cargar la lista</AlertTitle><AlertDescription>{loadError}</AlertDescription></Alert> : null}
 
         <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
           {loading ? <p className="py-8 text-center text-sm text-muted-foreground">Cargando tarifas pendientes…</p> : null}
           {!loading && !loadError && taskGroups.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No hay tarifas aéreas pendientes de revisar hoy.</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">{activeTripName ? "No se encontraron viajes con tarifas pendientes para esta búsqueda." : "No hay tarifas aéreas pendientes de revisar hoy."}</p>
           ) : null}
           {!loading && taskGroups.map((group) => <AirfareTripCard key={group.key} group={group} onReview={setSelectedTask} />)}
         </div>
+
+        {totalPages > 1 ? (
+          <div className="flex items-center justify-center gap-3 text-sm" aria-label="Paginación de tarifas aéreas">
+            <Button type="button" variant="outline" size="sm" onClick={() => void refreshTasks(page - 1)} disabled={loading || Boolean(selectedTask) || page <= 1}>Anterior</Button>
+            <span aria-live="polite">Página {page} de {totalPages}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void refreshTasks(page + 1)} disabled={loading || Boolean(selectedTask) || page >= totalPages}>Siguiente</Button>
+          </div>
+        ) : null}
 
         <DialogFooter>
           {loadError ? <Button type="button" variant="outline" onClick={() => void refreshTasks()} disabled={loading}>Reintentar</Button> : null}
@@ -109,7 +188,7 @@ export function AirfareDailyTaskDialog({ isOpen, status, onClose, onChanged }: P
         onClose={() => setSelectedTask(null)}
         onRegistered={async (completedTask, continueToNext) => {
           setTaskGroups((current) => markAirfareDailyTaskUpdated(current, completedTask.costComponentId));
-          const nextTasks = await refreshTasks();
+          const nextTasks = (await refreshTasks())?.tasks ?? null;
           await onChanged();
           if (continueToNext && nextTasks?.length) {
             setSelectedTask(nextTasks[0]);
@@ -199,7 +278,7 @@ function AirfareRegistrationDialog({ task, onClose, onRegistered, onAlreadyRegis
     setEvidenceFile(null);
     setPendingEvidence(null);
     setError("");
-  }, [task?.costComponentId]);
+  }, [task?.costComponentId, task?.currentSnapshot?.sourceReference, task?.currentSnapshot?.sourceUrl]);
 
   const register = async (continueToNext: boolean) => {
     if (!task) return;

@@ -166,7 +166,7 @@ export const createInitialFormState = (
       { id: "opening", kind: "opening", date: today, detail: "" },
       { id: "closing", kind: "closing", date: today, detail: "" },
     ],
-    luggageClause: "Equipaje de Mano",
+    luggageClause: "Equipaje personal",
     insurance: {
       holder: false,
       companions: {},

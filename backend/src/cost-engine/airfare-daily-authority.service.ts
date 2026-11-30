@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { runCostEngineTenantTransaction } from "./cost-engine-transaction";
 import { CostingProjectCurrentCostReader } from "./costing-project-current-cost-reader";
@@ -7,10 +8,15 @@ import { TenantBusinessDateResolver } from "./tenant-business-date.resolver";
 export type AirfareAuthorityActor = { userId: string; name: string };
 export type AirfareObservation = { observedAmount: string; sourceReference?: string | null; sourceUrl?: string | null; reason?: string | null };
 export type AirfareOverride = AirfareObservation & { overrideReason: string };
+export type AirfareTravelSourceType = "TRAVEL_PACKAGE" | "INTERNAL_TRIP";
+export type AirfareTravelSource = {
+  sourceTravelType: AirfareTravelSourceType;
+  sourceTravelId: string;
+};
 
 type AirfareTransaction = {
   $executeRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
-  $queryRaw<T>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
+  $queryRaw<T>(query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]): Promise<T>;
   tenantBillingConfiguration: { findUnique(args: unknown): Promise<{ fiscalTimezone: string } | null> };
   airfareDailyAuthority: Record<string, (args: any) => Promise<any>>;
   airfareDailyAuthorityRevision: Record<string, (args: any) => Promise<any>>;
@@ -32,6 +38,11 @@ type DailyTaskRow = {
   baseCurrency: string; total: bigint | number | string;
 };
 type DailyStatusRow = { pendingToday: bigint | number | string; registeredToday: bigint | number | string };
+type FreshnessRow = {
+  costComponentId: string;
+  title: string;
+  authorityId: string | null;
+};
 type HistoryRow = {
   businessDate: Date; observedAmount: string; appliedAmount: string; kind: "AGENT_INITIAL" | "ADMIN_OVERRIDE";
   actorUserId: string; actorName: string; observedAt: Date; createdAt: Date; sourceReference: string | null;
@@ -124,9 +135,20 @@ export class AirfareDailyAuthorityService {
     });
   }
 
-  async listAgentDailyTasks(tenantId: string, page = 1, pageSize = 20) {
+  async listAgentDailyTasks(
+    tenantId: string,
+    page = 1,
+    pageSize = 20,
+    tripName?: string,
+    source?: AirfareTravelSource,
+  ) {
     return this.withTenantTransaction(tenantId, "airfare.list-daily-tasks", async (tx) => {
       const businessDate = await this.businessDates.resolve(tx, tenantId);
+      const normalizedTripName = optionalText(tripName);
+      const tripNamePattern = normalizedTripName ? `%${normalizedTripName}%` : null;
+      const sourceFilter = normalizeTravelSource(source);
+      const sourceTravelType = sourceFilter?.sourceTravelType ?? null;
+      const sourceTravelId = sourceFilter?.sourceTravelId ?? null;
       const rows = await tx.$queryRaw<DailyTaskRow[]>`
         WITH eligible AS (
           SELECT component."id" AS "costComponentId", component."costingProjectId", 'TRAVEL_PACKAGE'::text AS "sourceType",
@@ -145,6 +167,7 @@ export class AirfareDailyAuthorityService {
             AND category."origin" = 'STANDARD'::"CostCategoryOrigin" AND category."code" = 'AIRFARE'
             AND project."status" <> 'ARCHIVED'::"CostingProjectStatus" AND travel."status" NOT IN ('CANCELLED', 'COMPLETED')
             AND authority."id" IS NULL
+            AND (${tripNamePattern}::text IS NULL OR travel."name" ILIKE ${tripNamePattern})
           UNION ALL
           SELECT component."id", component."costingProjectId", 'INTERNAL_TRIP'::text,
                  travel."id", travel."name", travel."departureDate", travel."returnDate",
@@ -161,8 +184,15 @@ export class AirfareDailyAuthorityService {
             AND category."origin" = 'STANDARD'::"CostCategoryOrigin" AND category."code" = 'AIRFARE'
             AND project."status" <> 'ARCHIVED'::"CostingProjectStatus" AND travel."status" NOT IN ('CANCELLED', 'COMPLETED')
             AND authority."id" IS NULL
+            AND (${tripNamePattern}::text IS NULL OR travel."name" ILIKE ${tripNamePattern})
+        ), filtered AS (
+          SELECT * FROM eligible
+          WHERE (
+            ${sourceTravelType}::text IS NULL
+            OR ("sourceType" = ${sourceTravelType} AND "sourceTravelId" = ${sourceTravelId})
+          )
         ), deduplicated AS (
-          SELECT DISTINCT ON ("costComponentId") * FROM eligible ORDER BY "costComponentId", "sourceType"
+          SELECT DISTINCT ON ("costComponentId") * FROM filtered ORDER BY "costComponentId", "sourceType"
         )
         SELECT *, COUNT(*) OVER() AS "total" FROM deduplicated
         ORDER BY "startDate" ASC, "sourceType" ASC, "costComponentId" ASC
@@ -204,6 +234,80 @@ export class AirfareDailyAuthorityService {
     });
   }
 
+  async getTravelFreshness(tenantId: string, source: AirfareTravelSource) {
+    const normalizedSource = normalizeTravelSource(source);
+    if (!normalizedSource) {
+      throw new BadRequestException("AIRFARE_DAILY_FRESHNESS_SOURCE_INVALID");
+    }
+    const now = new Date();
+    return this.withTenantTransaction(tenantId, "airfare.get-travel-freshness", async (tx) => {
+      const businessDate = await this.businessDates.resolve(tx, tenantId, now);
+      await this.requireTravelSource(tx, tenantId, normalizedSource, false);
+      const fares = await this.travelRequiredAirfares(
+        tx,
+        tenantId,
+        normalizedSource,
+        businessDate,
+        false,
+      );
+      const pendingAirfareCount = fares.filter(
+        (fare) => fare.authorityId === null,
+      ).length;
+      return {
+        sourceTravelType: normalizedSource.sourceTravelType,
+        sourceTravelId: normalizedSource.sourceTravelId,
+        businessDate: businessDate.toISOString().slice(0, 10),
+        requiredAirfareCount: fares.length,
+        pendingAirfareCount,
+        isFresh: pendingAirfareCount === 0,
+      };
+    });
+  }
+
+  /**
+   * Enforces the same active travel-linked AIRFARE predicate used by the daily
+   * task list. The caller supplies its transaction so the decision can be made
+   * atomically with the commercial write it protects.
+   */
+  async assertTravelFreshInTransaction(
+    tx: AirfareTransaction,
+    input: AirfareTravelSource & { tenantId: string; now: Date },
+  ): Promise<{ businessDate: string; requiredAirfareCount: number }> {
+    const businessDate = await this.businessDates.resolve(
+      tx,
+      input.tenantId,
+      input.now,
+    );
+    await this.requireTravelSource(tx, input.tenantId, input, true);
+    const fares = await this.travelRequiredAirfares(
+      tx,
+      input.tenantId,
+      input,
+      businessDate,
+      true,
+    );
+    const pendingAirfares = fares.filter((fare) => fare.authorityId === null);
+    if (pendingAirfares.length > 0) {
+      throw new ConflictException({
+        statusCode: 409,
+        error: "Conflict",
+        code: "CONTRACT_AIRFARE_DAILY_FRESHNESS_REQUIRED",
+        sourceTravelType: input.sourceTravelType,
+        sourceTravelId: input.sourceTravelId,
+        businessDate: businessDate.toISOString().slice(0, 10),
+        pendingAirfareCount: pendingAirfares.length,
+        pendingAirfares: pendingAirfares.map((fare) => ({
+          costComponentId: fare.costComponentId,
+          title: fare.title,
+        })),
+      });
+    }
+    return {
+      businessDate: businessDate.toISOString().slice(0, 10),
+      requiredAirfareCount: fares.length,
+    };
+  }
+
   async listComponentHistory(tenantId: string, costComponentId: string, page = 1, pageSize = 20) {
     return this.withTenantTransaction(tenantId, "airfare.list-component-history", async (tx) => {
       await this.requireAirfareComponentForHistory(tx, tenantId, costComponentId);
@@ -230,6 +334,91 @@ export class AirfareDailyAuthorityService {
         AND category."origin" = 'STANDARD'::"CostCategoryOrigin" AND category."code" = 'AIRFARE'
     `;
     if (rows.length !== 1) throw new NotFoundException("AIRFARE cost component not found.");
+  }
+
+  private async requireTravelSource(
+    tx: AirfareTransaction,
+    tenantId: string,
+    source: AirfareTravelSource,
+    lock: boolean,
+  ): Promise<void> {
+    const lockClause = lock ? Prisma.sql`FOR UPDATE` : Prisma.empty;
+    const rows = source.sourceTravelType === "TRAVEL_PACKAGE"
+      ? await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT "id" FROM "TravelPackage"
+          WHERE "id" = ${source.sourceTravelId} AND "tenantId" = ${tenantId}
+          ${lockClause}
+        `)
+      : await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT "id" FROM "internal_trips"
+          WHERE "id" = ${source.sourceTravelId} AND "tenantId" = ${tenantId}
+          ${lockClause}
+        `);
+    if (rows.length !== 1) {
+      throw new NotFoundException("AIRFARE_DAILY_FRESHNESS_TRAVEL_NOT_FOUND");
+    }
+  }
+
+  private travelRequiredAirfares(
+    tx: AirfareTransaction,
+    tenantId: string,
+    source: AirfareTravelSource,
+    businessDate: Date,
+    lock: boolean,
+  ): Promise<FreshnessRow[]> {
+    const lockClause = lock
+      ? Prisma.sql`FOR UPDATE OF component, project, link, travel`
+      : Prisma.empty;
+    if (source.sourceTravelType === "TRAVEL_PACKAGE") {
+      return tx.$queryRaw<FreshnessRow[]>(Prisma.sql`
+        SELECT component."id" AS "costComponentId", component."title", authority."id" AS "authorityId"
+        FROM "cost_components" component
+        JOIN "cost_categories" category
+          ON category."id" = component."costCategoryId" AND category."tenantId" = component."tenantId"
+        JOIN "costing_projects" project
+          ON project."id" = component."costingProjectId" AND project."tenantId" = component."tenantId"
+        JOIN "travel_package_costing_project_links" link
+          ON link."costingProjectId" = project."id" AND link."tenantId" = project."tenantId"
+        JOIN "TravelPackage" travel
+          ON travel."id" = link."travelPackageId" AND travel."tenantId" = link."tenantId"
+        LEFT JOIN "airfare_daily_authorities" authority
+          ON authority."tenantId" = component."tenantId"
+         AND authority."costComponentId" = component."id"
+         AND authority."businessDate" = ${businessDate}
+        WHERE component."tenantId" = ${tenantId}
+          AND link."travelPackageId" = ${source.sourceTravelId}
+          AND component."status" = 'ACTIVE'::"CostComponentStatus"
+          AND category."origin" = 'STANDARD'::"CostCategoryOrigin"
+          AND category."code" = 'AIRFARE'
+          AND project."status" <> 'ARCHIVED'::"CostingProjectStatus"
+          AND travel."status" NOT IN ('CANCELLED', 'COMPLETED')
+        ${lockClause}
+      `);
+    }
+    return tx.$queryRaw<FreshnessRow[]>(Prisma.sql`
+      SELECT component."id" AS "costComponentId", component."title", authority."id" AS "authorityId"
+      FROM "cost_components" component
+      JOIN "cost_categories" category
+        ON category."id" = component."costCategoryId" AND category."tenantId" = component."tenantId"
+      JOIN "costing_projects" project
+        ON project."id" = component."costingProjectId" AND project."tenantId" = component."tenantId"
+      JOIN "internal_trip_costing_project_links" link
+        ON link."costingProjectId" = project."id" AND link."tenantId" = project."tenantId"
+      JOIN "internal_trips" travel
+        ON travel."id" = link."internalTripId" AND travel."tenantId" = link."tenantId"
+      LEFT JOIN "airfare_daily_authorities" authority
+        ON authority."tenantId" = component."tenantId"
+       AND authority."costComponentId" = component."id"
+       AND authority."businessDate" = ${businessDate}
+      WHERE component."tenantId" = ${tenantId}
+        AND link."internalTripId" = ${source.sourceTravelId}
+        AND component."status" = 'ACTIVE'::"CostComponentStatus"
+        AND category."origin" = 'STANDARD'::"CostCategoryOrigin"
+        AND category."code" = 'AIRFARE'
+        AND project."status" <> 'ARCHIVED'::"CostingProjectStatus"
+        AND travel."status" NOT IN ('CANCELLED', 'COMPLETED')
+      ${lockClause}
+    `);
   }
 
   private historyRows(tx: AirfareTransaction, tenantId: string, page: number, pageSize: number, costComponentId?: string, costingProjectId?: string) {
@@ -371,6 +560,14 @@ function normalizeObservation(input: AirfareObservation): Required<AirfareObserv
   const observedAmount = String(input.observedAmount ?? "").trim();
   if (!/^\d+(?:\.\d{1,5})?$/.test(observedAmount)) throw new BadRequestException("Observed amount must be an exact decimal with at most five fractional digits.");
   return { observedAmount, sourceReference: optionalText(input.sourceReference), sourceUrl: optionalText(input.sourceUrl), reason: optionalText(input.reason) };
+}
+
+function normalizeTravelSource(source: AirfareTravelSource | undefined): AirfareTravelSource | null {
+  if (!source || (source.sourceTravelType !== "TRAVEL_PACKAGE" && source.sourceTravelType !== "INTERNAL_TRIP")) {
+    return null;
+  }
+  const sourceTravelId = source.sourceTravelId?.trim();
+  return sourceTravelId ? { sourceTravelType: source.sourceTravelType, sourceTravelId } : null;
 }
 
 function optionalText(value: string | null | undefined) { return value?.trim() || null; }

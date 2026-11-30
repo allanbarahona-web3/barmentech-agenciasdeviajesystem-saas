@@ -22,4 +22,21 @@ describe("operationalAdditionalServicePresentation", () => {
     expect(lodging.fields).toContainEqual({ key: "start-date", label: "Entrada", value: "2026-09-18", valueType: "DATE" });
     expect(operationalAdditionalServicePresentation("OTHER", "Otro servicio", { rawInternalKey: "secret" })).toEqual({ title: "Otro servicio", subtitle: null, fields: [] });
   });
+
+  it("renders every baggage code with the standardized labels", () => {
+    const presentation = operationalAdditionalServicePresentation("BAGGAGE", "Equipaje", {
+      baggageTypes: ["HAND_BAGGAGE", "CARRY_ON", "CHECKED_BAGGAGE"],
+      tripScope: "SINGLE_TRIP",
+      pieceQuantity: 1,
+      weightKg: 23,
+    });
+
+    expect(presentation.subtitle).toBe("Equipaje personal, Carry-On, Equipaje documentado");
+    expect(presentation.fields).toContainEqual({
+      key: "type",
+      label: "Tipo",
+      value: "Equipaje personal, Carry-On, Equipaje documentado",
+      valueType: "TEXT",
+    });
+  });
 });

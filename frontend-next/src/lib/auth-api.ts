@@ -989,6 +989,7 @@ export type TenantConfigResponse = {
   representativeMaritalStatus: string | null;
   representativeAddress: string | null;
   representativePowers: string | null;
+  quotationDisclaimer: string;
   accountingCurrencyCode: string | null;
   timeZone: string;
 };
@@ -1013,6 +1014,7 @@ export type UpdateTenantConfigDto = {
   representativeMaritalStatus?: string;
   representativeAddress?: string;
   representativePowers?: string;
+  quotationDisclaimer?: string | null;
 };
 
 /**
@@ -1044,6 +1046,8 @@ export const updateTenantConfigAdmin = async (
   primaryColor: string | null;
   secondaryColor: string | null;
   legalName: string | null;
+  emailVerified: boolean;
+  quotationDisclaimer?: string;
   timeZone?: string;
 }> => {
   const apiBase = resolveApiBase();

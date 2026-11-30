@@ -138,7 +138,7 @@ test("finalizes BAGGAGE independently without a related-flight selector", () => 
   assert.match(workspace, /baggageCategory \? baggageComponentTitle\(form\.details\)/);
   assert.match(workspace, /function baggageComponentTitle\(values: DetailValues\) \{ return enumLabel\(values\.baggageType \?\? "", "baggageType"\); \}/);
   assert.match(workspace, /baggageType: \["CHECKED", "CARRY_ON", "EXCESS", "SPORTS_EQUIPMENT", "OTHER"\]/);
-  for (const label of ["Equipaje documentado", "Carry on", "Exceso de equipaje", "Equipo deportivo", "Otro"]) {
+  for (const label of ["Equipaje documentado", "Carry-On", "Exceso de equipaje", "Equipo deportivo", "Otro"]) {
     assert.match(workspace, new RegExp(label));
   }
   const baggageForm = workspace.slice(workspace.indexOf('case "BAGGAGE": return <DetailGrid>'), workspace.indexOf('case "LODGING"'));

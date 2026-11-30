@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getStoredSession, getStoredToken } from '@/lib/auth-api';
 import { resolveApiBase } from '@/lib/runtime-config';
@@ -10,6 +10,10 @@ import { ConfirmModal } from '@/components/confirm-modal';
 import { PageLoader } from '@/components/loading-spinner';
 import { formatBusinessDate } from '@/shared/regional';
 import { formatTravelCommercialPrice, type CommercialPriceStatus } from '@/lib/travel-commercial-price';
+import { AirfareDailyTaskDialog } from '@/features/cost-engine/airfare-daily-task-dialog';
+import { AirfareFreshnessCardNotice } from '@/features/cost-engine/airfare-freshness-card-notice';
+import { useAirfareFreshnessCards } from '@/features/cost-engine/use-airfare-freshness-cards';
+import type { AirfareTravelSource } from '@/lib/cost-engine-api';
 
 interface InternalTrip {
   id: string;
@@ -52,6 +56,8 @@ export default function InternalTripsAvailablePage() {
   const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [trips, setTrips] = useState<InternalTrip[]>([]);
+  const [role, setRole] = useState('');
+  const [airfareSource, setAirfareSource] = useState<AirfareTravelSource | null>(null);
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
     title: string;
@@ -76,7 +82,7 @@ export default function InternalTripsAvailablePage() {
   };
 
   const extractErrorMessage = (error: unknown, fallback: string) => {
-    const rawMessage = String((error as any)?.message || '').trim();
+    const rawMessage = error instanceof Error ? error.message.trim() : '';
     if (!rawMessage) {
       return fallback;
     }
@@ -103,6 +109,8 @@ export default function InternalTripsAvailablePage() {
       router.replace('/');
       return;
     }
+
+    setRole(String(session.user.role || '').toUpperCase());
 
     loadTrips(token);
   }, [router]);
@@ -134,11 +142,26 @@ export default function InternalTripsAvailablePage() {
     }
   };
 
-  const handleSelectTrip = (trip: InternalTrip) => {
+  const isAgent = role === 'AGENT';
+  const airfareSources = useMemo(
+    () => isAgent
+      ? trips
+        .filter((trip) => trip.status === 'OPEN' && trip.commercialPriceStatus !== 'PENDING')
+        .map((trip) => ({ sourceTravelType: 'INTERNAL_TRIP' as const, sourceTravelId: trip.id }))
+      : [],
+    [isAgent, trips],
+  );
+  const airfareFreshness = useAirfareFreshnessCards(airfareSources, isAgent);
+
+  const handleSelectTrip = async (trip: InternalTrip) => {
+    if (trip.status !== 'OPEN') return;
     if (trip.commercialPriceStatus === 'PENDING') {
       showWarningModal('Precio pendiente', 'Este viaje aún no tiene un precio comercial publicado.');
       return;
     }
+    if (!isAgent) return;
+    const source = { sourceTravelType: 'INTERNAL_TRIP' as const, sourceTravelId: trip.id };
+    if (!await airfareFreshness.refresh(source)) return;
     // Navegar al formulario de reserva para viajes internos
     console.log('Selected trip:', trip);
     router.push(`/internal-trips/${trip.id}/book`);
@@ -202,6 +225,10 @@ export default function InternalTripsAvailablePage() {
             {trips.map((trip) => {
               const occupancyPercentage = (trip.occupiedSlots / trip.capacity) * 100;
               const statusBadge = getStatusBadge(trip.status);
+              const permitsContractEntry = trip.status === 'OPEN' && trip.commercialPriceStatus !== 'PENDING';
+              const source = { sourceTravelType: 'INTERNAL_TRIP' as const, sourceTravelId: trip.id };
+              const freshnessState = permitsContractEntry && isAgent ? airfareFreshness.stateFor(source) : null;
+              const canCreateContract = Boolean(isAgent && permitsContractEntry && freshnessState === 'fresh');
 
               return (
                 <div
@@ -225,7 +252,7 @@ export default function InternalTripsAvailablePage() {
                       '0 1px 2px rgba(0,0,0,0.05)';
                     (e.currentTarget as HTMLDivElement).style.transform = 'translateY(0)';
                   }}
-                  onClick={() => handleSelectTrip(trip)}
+                  onClick={() => { void handleSelectTrip(trip); }}
                 >
                   {/* Header */}
                   <div style={{ marginBottom: 12 }}>
@@ -341,36 +368,50 @@ export default function InternalTripsAvailablePage() {
                     </div>
                   </div>
 
+                  {freshnessState ? <AirfareFreshnessCardNotice
+                    state={freshnessState}
+                    onUpdate={() => setAirfareSource(source)}
+                    onRetry={() => { void airfareFreshness.refresh(source); }}
+                  /> : null}
+
                   {/* Button */}
                   <button
-                    onClick={() => trip.status === 'OPEN' && handleSelectTrip(trip)}
+                    onClick={() => { void handleSelectTrip(trip); }}
                     style={{
                       width: '100%',
                       padding: '8px 12px',
-                      backgroundColor: trip.status === 'OPEN' ? '#3b82f6' : '#d1d5db',
+                      backgroundColor: canCreateContract ? '#3b82f6' : '#d1d5db',
                       color: 'white',
                       border: 'none',
                       borderRadius: 6,
                       fontSize: 14,
                       fontWeight: 600,
-                      cursor: trip.status === 'OPEN' ? 'pointer' : 'not-allowed',
+                      cursor: canCreateContract ? 'pointer' : 'not-allowed',
                       transition: 'background-color 0.2s',
                     }}
                     onMouseEnter={(e) => {
-                      if (trip.status === 'OPEN') {
+                      if (canCreateContract) {
                         (e.currentTarget as HTMLButtonElement).style.backgroundColor =
                           '#2563eb';
                       }
                     }}
                     onMouseLeave={(e) => {
-                      if (trip.status === 'OPEN') {
+                      if (canCreateContract) {
                         (e.currentTarget as HTMLButtonElement).style.backgroundColor =
                           '#3b82f6';
                       }
                     }}
-                    disabled={trip.status !== 'OPEN'}
+                    disabled={!canCreateContract}
                   >
-                    {trip.status === 'OPEN' ? '→ Reservar Ahora' : 'No Disponible'}
+                    {canCreateContract
+                      ? '→ Reservar Ahora'
+                      : isAgent && permitsContractEntry
+                        ? freshnessState === 'stale'
+                          ? 'Airfare pendiente de actualización'
+                          : freshnessState === 'error'
+                            ? 'Reintenta la verificación'
+                            : 'Verificando tarifas aéreas…'
+                        : 'Disponible para operaciones'}
                   </button>
                 </div>
               );
@@ -379,6 +420,17 @@ export default function InternalTripsAvailablePage() {
         )}
       </div>
     </main>
+    <AirfareDailyTaskDialog
+      isOpen={Boolean(airfareSource)}
+      status={null}
+      source={airfareSource}
+      onClose={() => setAirfareSource(null)}
+      onChanged={async () => {
+        const token = getStoredToken();
+        if (token) await loadTrips(token);
+        if (airfareSource) await airfareFreshness.refresh(airfareSource);
+      }}
+    />
     </>
   );
 }

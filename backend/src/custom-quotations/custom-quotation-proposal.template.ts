@@ -41,6 +41,7 @@ ${proposal.title ? `<section><h2 class="proposal-subject">${escapeHtml(proposal.
     ${proposal.paymentConditionType === "CREDIT" ? `<div><dt>Plazo</dt><dd>${escapeHtml(paymentTerm(proposal.paymentTermValue, proposal.paymentTermUnit))}</dd></div>` : ""}
     <div><dt>Moneda</dt><dd>${escapeHtml(proposal.currency)}</dd></div>
   </dl>
+  ${proposal.quotationDisclaimer ? `<p class="proposal-disclaimer"><strong>Leyenda:</strong> ${escapeHtml(proposal.quotationDisclaimer)}</p>` : ""}
   ${proposal.commercialObservations ? `<p class="proposal-observations"><strong>Observaciones:</strong> ${escapeHtml(proposal.commercialObservations)}</p>` : ""}
 </section>
 <section class="proposal-total"><span>PRECIO FINAL</span><strong>${escapeHtml(formatMoney(proposal.currency, proposal.finalSellingPrice))}</strong></section>
@@ -98,7 +99,7 @@ body { color: #243247; font-family: Arial, Helvetica, sans-serif; font-size: 10p
 .proposal-summary div { display: grid; gap: 1pt; }.proposal-summary span, dt { color: #65758a; font-size: 8pt; }.proposal-summary strong, dd { overflow-wrap: anywhere; }
 .proposal-subject { margin: 13pt 0 5pt; color: #172a45; font-size: 14pt; }.proposal-lines { margin: 0; padding: 0; list-style: none; border-top: 1pt solid #d9e1eb; }
 .proposal-lines li { display: flex; justify-content: space-between; gap: 12pt; padding: 8pt 3pt; border-bottom: 1pt solid #d9e1eb; }.proposal-lines p { margin: 2pt 0 0; color: #607086; }.proposal-lines span { white-space: nowrap; color: #52647b; font-size: 9pt; }
-.proposal-terms { margin-top: 12pt; }.proposal-terms dl { display: flex; flex-wrap: wrap; gap: 7pt 24pt; margin: 0; }.proposal-terms dl div { min-width: 35mm; }.proposal-terms dd { margin: 1pt 0 0; font-weight: 700; }.proposal-observations { margin: 9pt 0 0; padding-top: 7pt; border-top: 1pt solid #d9e1eb; }
+.proposal-terms { margin-top: 12pt; }.proposal-terms dl { display: flex; flex-wrap: wrap; gap: 7pt 24pt; margin: 0; }.proposal-terms dl div { min-width: 35mm; }.proposal-terms dd { margin: 1pt 0 0; font-weight: 700; }.proposal-disclaimer, .proposal-observations { margin: 9pt 0 0; padding-top: 7pt; border-top: 1pt solid #d9e1eb; }.proposal-disclaimer { white-space: pre-line; }
 .proposal-total { display: flex; justify-content: space-between; align-items: center; margin: 16pt 0 12pt; padding: 10pt 12pt; background: #f4f7fb; border-top: 2pt solid var(--proposal-brand); }.proposal-total span { color: var(--proposal-brand); font-size: 10pt; font-weight: 800; letter-spacing: .05em; }.proposal-total strong { color: var(--proposal-brand); font-size: 17pt; }
 `;
 }

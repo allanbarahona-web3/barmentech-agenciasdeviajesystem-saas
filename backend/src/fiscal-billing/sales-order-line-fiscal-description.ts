@@ -1,3 +1,5 @@
+import { ADDITIONAL_SERVICE_BAGGAGE_LABELS } from "../additional-services/baggage-labels";
+
 export interface SalesOrderLineDescriptionSnapshot {
   serviceName: string;
   serviceCode: string;
@@ -18,9 +20,7 @@ const SEPARATOR = " · ";
 
 const LABELS = {
   baggage: {
-    CARRY_ON: "Carry On",
-    HAND_BAGGAGE: "Equipaje de mano",
-    CHECKED_BAGGAGE: "Equipaje documentado",
+    ...ADDITIONAL_SERVICE_BAGGAGE_LABELS,
   },
   tripScope: {
     SINGLE_TRIP: "Un solo trayecto",

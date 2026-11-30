@@ -2,7 +2,12 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { UserRole } from '@prisma/client';
 import { AttendanceService } from './attendance.service';
-import { ListPaginatedAdminEntriesDto } from './dto';
+import {
+  CheckInDto,
+  CorrectionEntryDto,
+  FilterEntriesDto,
+  ListPaginatedAdminEntriesDto,
+} from './dto';
 
 describe('AttendanceService.getPaginatedAdminEntries', () => {
   const adminUser = {
@@ -248,6 +253,34 @@ describe('ListPaginatedAdminEntriesDto', () => {
   });
 });
 
+describe('Attendance activity state validation', () => {
+  const workedActivityStates = ['SOCIAL_MEDIA', 'PERSONAL_TIME'];
+
+  it.each(workedActivityStates)('accepts %s across attendance inputs and filters', async (state) => {
+    const [checkInErrors, correctionErrors, filterErrors, paginatedFilterErrors] = await Promise.all([
+      validate(plainToInstance(CheckInDto, { state })),
+      validate(plainToInstance(CorrectionEntryDto, { type: state, reason: 'Corrección de actividad válida' })),
+      validate(plainToInstance(FilterEntriesDto, { type: state })),
+      validate(plainToInstance(ListPaginatedAdminEntriesDto, { type: state })),
+    ]);
+
+    expect(checkInErrors).toHaveLength(0);
+    expect(correctionErrors).toHaveLength(0);
+    expect(filterErrors).toHaveLength(0);
+    expect(paginatedFilterErrors).toHaveLength(0);
+  });
+
+  it('continues to reject an unknown attendance activity', async () => {
+    await expect(validate(plainToInstance(CheckInDto, { state: 'UNKNOWN_ACTIVITY' }))).resolves.not.toHaveLength(0);
+    await expect(validate(plainToInstance(CorrectionEntryDto, {
+      type: 'UNKNOWN_ACTIVITY',
+      reason: 'Corrección de actividad inválida',
+    }))).resolves.not.toHaveLength(0);
+    await expect(validate(plainToInstance(FilterEntriesDto, { type: 'UNKNOWN_ACTIVITY' }))).resolves.not.toHaveLength(0);
+    await expect(validate(plainToInstance(ListPaginatedAdminEntriesDto, { type: 'UNKNOWN_ACTIVITY' }))).resolves.not.toHaveLength(0);
+  });
+});
+
 describe('AttendanceService tenant-calendar workdays', () => {
   const employee = {
     id: 'employee-1',
@@ -334,6 +367,78 @@ describe('AttendanceService tenant-calendar workdays', () => {
     }));
     expect(utc.attendanceEntry.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ date: new Date('2026-11-06T00:00:00.000Z') }),
+    }));
+  });
+
+  it('transitions through worked activities by closing each prior interval before opening the next', async () => {
+    const { service, attendanceEntry, attendanceDailySummary } = createAttendanceService('America/Costa_Rica');
+    const workingAt = new Date('2026-11-06T08:00:00.000Z');
+    const socialMediaAt = new Date('2026-11-06T08:10:00.000Z');
+    const personalTimeAt = new Date('2026-11-06T08:30:00.000Z');
+
+    jest.setSystemTime(workingAt);
+    attendanceEntry.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'working-entry', type: 'WORKING', date: new Date('2026-11-06T06:00:00.000Z'), clockIn: workingAt })
+      .mockResolvedValueOnce({ id: 'social-media-entry', type: 'SOCIAL_MEDIA', date: new Date('2026-11-06T06:00:00.000Z'), clockIn: socialMediaAt })
+      .mockResolvedValueOnce({ id: 'personal-time-entry', type: 'PERSONAL_TIME', date: new Date('2026-11-06T06:00:00.000Z'), clockIn: personalTimeAt });
+    attendanceEntry.create.mockImplementation(async ({ data }) => ({ ...data, id: `entry-${data.type}` }));
+    attendanceEntry.findMany.mockResolvedValue([]);
+    attendanceDailySummary.findUnique.mockResolvedValue(null);
+
+    await service.checkIn(employee, { state: 'WORKING' });
+    jest.setSystemTime(socialMediaAt);
+    await service.checkIn(employee, { state: 'SOCIAL_MEDIA' });
+    jest.setSystemTime(personalTimeAt);
+    await service.checkIn(employee, { state: 'PERSONAL_TIME' });
+    jest.setSystemTime(new Date('2026-11-06T09:00:00.000Z'));
+    await service.checkIn(employee, { state: 'WORKING' });
+
+    expect(attendanceEntry.create.mock.calls.map(([{ data }]) => data.type)).toEqual([
+      'WORKING',
+      'SOCIAL_MEDIA',
+      'PERSONAL_TIME',
+      'WORKING',
+    ]);
+    expect(attendanceEntry.update.mock.calls.map(([{ data }]) => data)).toEqual([
+      { clockOut: socialMediaAt, duration: 600 },
+      { clockOut: personalTimeAt, duration: 1200 },
+      { clockOut: new Date('2026-11-06T09:00:00.000Z'), duration: 1800 },
+    ]);
+    expect(attendanceEntry.create.mock.calls.every(([{ data }]) => data.isOT === undefined)).toBe(true);
+  });
+
+  it('counts worked activities once as WORKING time while retaining break, lunch, and OT behavior', async () => {
+    const { service, attendanceEntry, attendanceDailySummary } = createAttendanceService();
+    const workday = new Date('2026-11-05T06:00:00.000Z');
+    attendanceEntry.findMany.mockResolvedValue([
+      { type: 'WORKING', duration: 900, excessMinutes: null },
+      { type: 'SOCIAL_MEDIA', duration: 900, excessMinutes: null },
+      { type: 'PERSONAL_TIME', duration: 1800, excessMinutes: null },
+      { type: 'BREAK1', duration: 900, excessMinutes: null },
+      { type: 'LUNCH', duration: 1200, excessMinutes: null },
+      { type: 'OT', duration: 3600, excessMinutes: null },
+    ]);
+
+    await (service as any).recalculateDailySummary(employee.id, employee.tenantId, workday);
+
+    expect(attendanceDailySummary.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({
+        workingMin: 60,
+        effectiveMin: 60,
+        paidMin: 75,
+        totalMin: 95,
+        otMin: 0,
+        hasOT: false,
+      }),
+      update: expect.objectContaining({
+        workingMin: 60,
+        effectiveMin: 60,
+        paidMin: 75,
+        totalMin: 95,
+        otMin: 0,
+        hasOT: false,
+      }),
     }));
   });
 

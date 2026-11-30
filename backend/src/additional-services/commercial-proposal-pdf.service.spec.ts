@@ -59,7 +59,7 @@ describe("CommercialProposalPdfService", () => {
       businessAddress: "San José",
       primaryColor: "#123456",
       logoSrc: "https://example.com/logo.png",
-    }, expect.any(Date), "America/Costa_Rica");
+    }, expect.any(Date), "America/Costa_Rica", "Todo sujeto a disponibilidad.");
   });
 
   it("renders the prepared HTML through DocumentPdfService and returns its buffer", async () => {
@@ -231,9 +231,14 @@ describe("CommercialProposalPdfService", () => {
       findLatest: jest.fn().mockResolvedValue(document),
       getSignedUrl: jest.fn().mockResolvedValue("https://signed.example/pdf"),
     } as unknown as GeneratedDocumentsService;
+    const tenantService = {
+      getTenantConfig: jest.fn().mockResolvedValue({
+        quotationDisclaimer: "Texto cambiado después de generar el PDF.",
+      }),
+    } as unknown as TenantService;
     const service = new CommercialProposalPdfService(
       {} as CommercialProposalPdfMapper,
-      {} as TenantService,
+      tenantService,
       {} as DocumentPdfService,
       {} as StorageService,
       generatedDocumentsService,
@@ -273,6 +278,7 @@ describe("CommercialProposalPdfService", () => {
       expiresInSeconds: 900,
     });
     expect(result).not.toHaveProperty("objectKey");
+    expect(tenantService.getTenantConfig).not.toHaveBeenCalled();
   });
 
   it("returns a clear not-found state when no persisted proposal exists", async () => {
@@ -340,6 +346,7 @@ function buildDocument(): CommercialProposalPdfDto {
       termUnit: null,
     },
     observations: null,
+    quotationDisclaimer: "Todo sujeto a disponibilidad.",
     subtotal: "100.00",
     vatTotal: "13.00",
     total: "113.00",

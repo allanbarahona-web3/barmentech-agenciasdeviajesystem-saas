@@ -199,6 +199,18 @@ export type AirfareDailyStatus = {
   registeredToday: number;
 };
 
+export type AirfareTravelSource = {
+  sourceTravelType: CostEngineSourceType;
+  sourceTravelId: string;
+};
+
+export type AirfareTravelFreshness = AirfareTravelSource & {
+  businessDate: string;
+  requiredAirfareCount: number;
+  pendingAirfareCount: number;
+  isFresh: boolean;
+};
+
 export type AirfareDailyTask = {
   costComponentId: string;
   costingProjectId: string;
@@ -249,8 +261,28 @@ export function getAgentAirfareDailyStatus() {
   return apiGet<AirfareDailyStatus>("/travel-costing/airfare/daily-status");
 }
 
-export function listAgentAirfareDailyTasks(page = 1, pageSize = 20) {
-  return apiGet<AirfareDailyTaskPage>("/travel-costing/airfare/daily-tasks", { params: { page, pageSize } });
+export function listAgentAirfareDailyTasks(page = 1, pageSize = 20, tripName?: string, source?: AirfareTravelSource) {
+  const normalizedTripName = tripName?.trim();
+  const normalizedSourceTravelId = source?.sourceTravelId.trim();
+  return apiGet<AirfareDailyTaskPage>("/travel-costing/airfare/daily-tasks", {
+    params: {
+      page,
+      pageSize,
+      ...(normalizedTripName ? { tripName: normalizedTripName } : {}),
+      ...(source && normalizedSourceTravelId
+        ? { sourceTravelType: source.sourceTravelType, sourceTravelId: normalizedSourceTravelId }
+        : {}),
+    },
+  });
+}
+
+export function getAgentAirfareTravelFreshness(source: AirfareTravelSource) {
+  return apiGet<AirfareTravelFreshness>("/travel-costing/airfare/travel-freshness", {
+    params: {
+      sourceTravelType: source.sourceTravelType,
+      sourceTravelId: source.sourceTravelId,
+    },
+  });
 }
 
 export async function registerAgentAirfareDailyAuthority(costComponentId: string, input: RegisterAirfareDailyAuthorityInput, evidenceFile: File) {

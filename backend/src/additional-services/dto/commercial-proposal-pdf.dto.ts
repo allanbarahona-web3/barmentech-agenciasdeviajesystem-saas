@@ -71,6 +71,7 @@ export class CommercialProposalPdfDto {
   services!: CommercialProposalPdfServiceDto[];
   paymentTerms!: CommercialProposalPdfPaymentTermsDto;
   observations!: string | null;
+  quotationDisclaimer!: string | null;
   subtotal!: string;
   vatTotal!: string;
   total!: string;

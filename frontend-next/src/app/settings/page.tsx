@@ -52,6 +52,7 @@ const TIME_ZONE_SPANISH_LABELS: Readonly<Record<string, string>> = {
   "America/Lima": "Perú, Lima — America/Lima",
   "America/Argentina/Buenos_Aires": "Argentina, Buenos Aires — America/Argentina/Buenos_Aires",
 };
+const QUOTATION_DISCLAIMER_MAX_LENGTH = 2000;
 
 function isSupportedTimeZone(value: string): boolean {
   const timeZone = value.trim();
@@ -224,6 +225,8 @@ export default function SettingsPage() {
   const [representativeMaritalStatus, setRepresentativeMaritalStatus] = useState("");
   const [representativeAddress, setRepresentativeAddress] = useState("");
   const [representativePowers, setRepresentativePowers] = useState("");
+  const [quotationDisclaimer, setQuotationDisclaimer] = useState("");
+  const [savedQuotationDisclaimer, setSavedQuotationDisclaimer] = useState("");
   const [accountingCurrencyCode, setAccountingCurrencyCode] = useState("");
   const [timeZone, setTimeZone] = useState("");
   const [savedTimeZone, setSavedTimeZone] = useState("");
@@ -264,6 +267,8 @@ export default function SettingsPage() {
       setRepresentativeMaritalStatus(data.representativeMaritalStatus || "");
       setRepresentativeAddress(data.representativeAddress || "");
       setRepresentativePowers(data.representativePowers || "");
+      setQuotationDisclaimer(data.quotationDisclaimer || "");
+      setSavedQuotationDisclaimer(data.quotationDisclaimer || "");
       setAccountingCurrencyCode(data.accountingCurrencyCode || "");
       setTimeZone(data.timeZone || "");
       setSavedTimeZone(data.timeZone || "");
@@ -467,6 +472,7 @@ export default function SettingsPage() {
 
       const normalizedTimeZone = timeZone.trim();
       const timeZoneChanged = normalizedTimeZone !== savedTimeZone.trim();
+      const quotationDisclaimerChanged = quotationDisclaimer !== savedQuotationDisclaimer;
       if (timeZoneChanged && !isSupportedTimeZone(normalizedTimeZone)) {
         setError("Seleccione una zona horaria IANA válida antes de guardar.");
         return;
@@ -485,7 +491,7 @@ export default function SettingsPage() {
         (fromEmail.trim() !== (config?.fromEmail || "")) ||
         (replyToEmail.trim() !== (config?.replyToEmail || ""));
 
-      await updateTenantConfigAdmin({
+      const updatedConfig = await updateTenantConfigAdmin({
         accountingCurrencyCode: normalizedAccountingCurrencyCode || null,
         ...(timeZoneChanged ? { timeZone: normalizedTimeZone } : {}),
         primaryColor,
@@ -505,12 +511,29 @@ export default function SettingsPage() {
         representativeMaritalStatus,
         representativeAddress,
         representativePowers,
+        ...(quotationDisclaimerChanged ? { quotationDisclaimer } : {}),
       });
 
       if (timeZoneChanged) {
         setTimeZone(normalizedTimeZone);
         setSavedTimeZone(normalizedTimeZone);
         setConfig((current) => current ? { ...current, timeZone: normalizedTimeZone } : current);
+      }
+
+      if (quotationDisclaimerChanged) {
+        const resolvedQuotationDisclaimer = updatedConfig.quotationDisclaimer;
+        if (typeof resolvedQuotationDisclaimer === "string") {
+          setQuotationDisclaimer(resolvedQuotationDisclaimer);
+          setSavedQuotationDisclaimer(resolvedQuotationDisclaimer);
+          setConfig((current) => current
+            ? { ...current, quotationDisclaimer: resolvedQuotationDisclaimer, emailVerified: updatedConfig.emailVerified }
+            : current);
+        } else {
+          await loadConfig();
+        }
+      } else {
+        // Preserve the existing refresh for all other settings saves.
+        await loadConfig();
       }
 
       let refreshError = "";
@@ -521,9 +544,6 @@ export default function SettingsPage() {
           refreshError = "La configuración se guardó, pero no se pudo actualizar la zona horaria activa. Intente recargar la configuración regional.";
         }
       }
-
-      // Recargar config para obtener el nuevo estado de emailVerified
-      await loadConfig();
 
       // Mensaje específico si se cambiaron emails
       if (emailsChanging && config?.emailVerified) {
@@ -1291,6 +1311,26 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+
+          <section className="mt-8">
+            <h2 className="text-xl font-bold text-gray-900 mb-4">Propuestas comerciales</h2>
+            <label htmlFor="quotation-disclaimer" className="block text-sm font-medium text-gray-700 mb-2">
+              Leyenda de cotización
+            </label>
+            <textarea
+              id="quotation-disclaimer"
+              value={quotationDisclaimer}
+              onChange={(event) => setQuotationDisclaimer(event.target.value)}
+              className="w-full max-w-2xl px-3 py-2 border border-gray-300 rounded-md"
+              rows={3}
+              maxLength={QUOTATION_DISCLAIMER_MAX_LENGTH}
+              disabled={saving}
+              aria-describedby="quotation-disclaimer-help"
+            />
+            <p id="quotation-disclaimer-help" className="text-xs text-gray-500 mt-1">
+              Se incluirá en las nuevas propuestas. Si lo dejás vacío, se usará «Todo sujeto a disponibilidad.».
+            </p>
+          </section>
 
           <div className="mt-8 flex justify-end gap-4">
             <button

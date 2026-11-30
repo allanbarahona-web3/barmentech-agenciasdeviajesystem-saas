@@ -7,7 +7,7 @@ import { RolesGuard } from "../auth/roles.guard";
 import { TenantGuard } from "../tenant/tenant.guard";
 import { AirfareDailyAuthorityService } from "./airfare-daily-authority.service";
 import { CostEvidenceService, type CostEvidenceFile } from "./cost-evidence.service";
-import { OverrideAirfareDailyAuthorityDto, RegisterAirfareDailyAuthorityDto } from "./dto/airfare-daily-authority.dto";
+import { ListAirfareDailyTasksDto, OverrideAirfareDailyAuthorityDto, ReadAirfareTravelFreshnessDto, RegisterAirfareDailyAuthorityDto } from "./dto/airfare-daily-authority.dto";
 import { ListCostComponentsDto } from "./dto/cost-engine.dto";
 import { JobDispatcherService } from "../infrastructure/job-dispatcher";
 import { PLATFORM_QUEUE_KEYS } from "../infrastructure/queue";
@@ -57,8 +57,20 @@ export class AirfareDailyAuthorityController {
 
   @Get("daily-tasks")
   @Roles(UserRole.AGENT)
-  listDailyTasks(@Req() req: AirfareRequest, @Query() query: ListCostComponentsDto) {
-    return this.service.listAgentDailyTasks(req.user.tenantId, query.page ?? 1, query.pageSize ?? 20);
+  listDailyTasks(@Req() req: AirfareRequest, @Query() query: ListAirfareDailyTasksDto) {
+    const source = query.sourceTravelType && query.sourceTravelId
+      ? { sourceTravelType: query.sourceTravelType, sourceTravelId: query.sourceTravelId }
+      : undefined;
+    if (source) {
+      return this.service.listAgentDailyTasks(req.user.tenantId, query.page ?? 1, query.pageSize ?? 20, query.tripName, source);
+    }
+    return this.service.listAgentDailyTasks(req.user.tenantId, query.page ?? 1, query.pageSize ?? 20, query.tripName);
+  }
+
+  @Get("travel-freshness")
+  @Roles(UserRole.AGENT)
+  getTravelFreshness(@Req() req: AirfareRequest, @Query() query: ReadAirfareTravelFreshnessDto) {
+    return this.service.getTravelFreshness(req.user.tenantId, query);
   }
 
   @Get("daily-status")

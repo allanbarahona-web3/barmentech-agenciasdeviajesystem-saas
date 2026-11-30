@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { getEntryCorrections } from '@/lib/attendance-api';
+import { formatAttendanceState } from '@/lib/attendance-labels';
 import { useTenantDateTimeFormatter } from '@/shared/regional/tenant-regional-provider';
 
 interface Correction {
@@ -107,9 +108,9 @@ export function CorrectionsModal({ entryId, isOpen, onClose }: CorrectionsModalP
                     <div>
                       <p className="text-gray-500 mb-1">Estado</p>
                       <p className="text-gray-800">
-                        <span className="line-through text-red-600">{correction.beforeType}</span>
+                        <span className="line-through text-red-600">{formatAttendanceState(correction.beforeType)}</span>
                         {' → '}
-                        <span className="text-green-600 font-semibold">{correction.afterType}</span>
+                        <span className="text-green-600 font-semibold">{formatAttendanceState(correction.afterType)}</span>
                       </p>
                     </div>
 

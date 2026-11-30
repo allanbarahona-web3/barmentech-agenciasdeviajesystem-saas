@@ -1,5 +1,7 @@
 export const ATTENDANCE_STATES = [
   'WORKING',
+  'SOCIAL_MEDIA',
+  'PERSONAL_TIME',
   'MEETING',
   'BREAK1',
   'LUNCH',

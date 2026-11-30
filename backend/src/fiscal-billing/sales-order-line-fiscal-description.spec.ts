@@ -25,6 +25,24 @@ describe("SalesOrderLine fiscal description", () => {
     );
   });
 
+  it("formats all standardized baggage labels from the immutable snapshot", () => {
+    expect(
+      buildSalesOrderLineFiscalDescription({
+        serviceName: "Equipaje",
+        serviceCode: "BAGGAGE",
+        serviceDetailsVersion: 1,
+        serviceDetails: {
+          baggageTypes: ["HAND_BAGGAGE", "CARRY_ON", "CHECKED_BAGGAGE"],
+          tripScope: "SINGLE_TRIP",
+          pieceQuantity: 1,
+          weightKg: 23,
+        },
+      }),
+    ).toBe(
+      "Equipaje · Tipo de equipaje: Equipaje personal, Carry-On, Equipaje documentado · Alcance: Un solo trayecto · Cantidad: 1 pieza · Peso: 23 kg",
+    );
+  });
+
   it("uses the immutable Additional Services snapshot without reintroducing IATA", () => {
     const result = buildSalesOrderLineFiscalDescription({
       sourceType: "ADDITIONAL_SERVICE_ORDER",

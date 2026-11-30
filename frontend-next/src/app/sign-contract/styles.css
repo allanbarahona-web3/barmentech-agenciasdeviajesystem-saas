@@ -190,6 +190,10 @@
   justify-content: flex-end;
 }
 
+.sign-actions--retry {
+  padding-top: 0;
+}
+
 .sign-btn {
   min-height: 46px;
   padding: 11px 18px;
@@ -208,6 +212,18 @@
 .sign-btn--primary {
   background: var(--accent);
   color: #ffffff;
+}
+
+.sign-button-spinner {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.45em;
+  border: 2px solid rgba(255, 255, 255, 0.42);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: sign-button-spin 0.7s linear infinite;
+  vertical-align: -0.08em;
 }
 
 .sign-btn--ghost {
@@ -280,6 +296,12 @@
   margin: 0;
   max-width: 360px;
   color: rgba(255, 255, 255, 0.84);
+}
+
+@keyframes sign-button-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (max-width: 640px) {

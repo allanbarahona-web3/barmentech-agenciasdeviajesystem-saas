@@ -1,4 +1,5 @@
 import type { AdditionalServiceDetails } from "../service-details";
+import { ADDITIONAL_SERVICE_BAGGAGE_LABELS } from "../baggage-labels";
 
 export type OperationalPresentationValueType = "TEXT" | "DATE";
 export type OperationalPresentationField = { key: string; label: string; value: string; valueType: OperationalPresentationValueType };
@@ -10,7 +11,7 @@ const LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   transportationType: { AIRPLANE: "Avión", UBER: "Uber", TAXI: "Taxi", TRAIN: "Tren", FERRY: "Ferry", SHUTTLE_BUS: "Buseta", PRIVATE_TRANSPORT: "Transporte privado" },
   tripType: { ONE_WAY: "Solo ida", ROUND_TRIP: "Ida y regreso" },
   seatPreference: { WINDOW: "Ventana", AISLE: "Pasillo", MIDDLE: "Centro", EXIT_ROW: "Fila de salida", FRONT_CABIN: "Parte delantera de la cabina", EXTRA_LEGROOM: "Espacio adicional para las piernas", NO_PREFERENCE: "Sin preferencia", OTHER: "Otra preferencia" },
-  baggageType: { CARRY_ON: "Equipaje de mano", HAND_BAGGAGE: "Artículo personal", CHECKED_BAGGAGE: "Equipaje documentado" },
+  baggageType: ADDITIONAL_SERVICE_BAGGAGE_LABELS,
   tripScope: { SINGLE_TRIP: "Un trayecto", MULTIPLE_TRIPS: "Múltiples trayectos" },
   coverage: { USD_35000: "USD 35.000", USD_60000: "USD 60.000", OTHER: "Otra cobertura" },
   visaType: { TOURISM: "Turismo", BUSINESS: "Negocios", STUDENT: "Estudiante", WORK: "Trabajo", TRANSIT: "Tránsito", OTHER: "Otro" },

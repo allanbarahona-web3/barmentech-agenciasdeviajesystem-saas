@@ -19,6 +19,7 @@ export type CustomQuotationProposalDocument = {
   paymentTermValue: number | null;
   paymentTermUnit: string | null;
   commercialObservations: string | null;
+  quotationDisclaimer: string | null;
   currency: string;
   finalSellingPrice: string;
 };

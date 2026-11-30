@@ -699,7 +699,7 @@ export function VerticalNav() {
                   attendance.currentState !== "OFF"
                 ) {
                   throw new Error(
-                    "Debe marcar OFF antes de cerrar sesión."
+                    "Debe marcar Fuera de jornada antes de cerrar sesión."
                         );
                     }
                   }

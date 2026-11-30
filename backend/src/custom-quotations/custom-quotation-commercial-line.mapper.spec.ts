@@ -60,7 +60,7 @@ describe("Custom Quotation commercial line mapper", () => {
 
     expect(lines).toEqual([
       expect.objectContaining({ displayOrder: 1, description: "Segundo", quantity: "1" }),
-      expect.objectContaining({ displayOrder: 2, description: "Equipaje: Equipaje de mano", quantity: "1" }),
+      expect.objectContaining({ displayOrder: 2, description: "Equipaje: Carry-On", quantity: "1" }),
     ]);
   });
 });

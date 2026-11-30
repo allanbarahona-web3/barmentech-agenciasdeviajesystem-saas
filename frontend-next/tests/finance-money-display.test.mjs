@@ -17,6 +17,13 @@ test('currency formatters round Decimal strings to exactly two places without mu
   assert.equal(raw, '100.12345');
 });
 
+test('the optional locale changes only display separators while preserving the existing default', () => {
+  assert.equal(formatFinanceMoneyDisplay('1250.5', 'USD'), 'USD 1,250.50');
+  assert.match(formatFinanceMoneyDisplay('1250.5', 'USD', { locale: 'es-CR' }), /^USD\s+1[\s\u00a0]250,50$/);
+  assert.match(formatFinanceMoneyDisplay('1250', 'USD', { locale: 'es-CR' }), /^USD\s+1[\s\u00a0]250,00$/);
+  assert.equal(formatFinanceMoneyDisplay('0', 'USD', { locale: 'es-CR' }), 'USD 0,00');
+});
+
 test('Finance money display delegates to the shared two-decimal formatter', () => {
   const financeApi = readFileSync(new URL('../src/lib/finance-api.ts', import.meta.url), 'utf8');
   assert.match(financeApi, /import \{ formatFinanceMoneyDisplay \} from '@\/lib\/finance-money-display';/);

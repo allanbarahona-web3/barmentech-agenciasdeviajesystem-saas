@@ -1,6 +1,7 @@
 import { Transform } from 'class-transformer';
 import { IsOptional, IsString, MaxLength, IsEmail, Matches, ValidateIf } from 'class-validator';
 import { IsSupportedTenantTimeZone } from '../../common/validation/is-supported-tenant-time-zone.decorator';
+import { TENANT_QUOTATION_DISCLAIMER_MAX_LENGTH } from '../tenant-quotation-disclaimer';
 
 export class UpdateTenantConfigDto {
   @IsOptional()
@@ -104,4 +105,10 @@ export class UpdateTenantConfigDto {
   @IsEmail({}, { message: 'Email de respuesta inválido' })
   @MaxLength(200)
   replyToEmail?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString()
+  @MaxLength(TENANT_QUOTATION_DISCLAIMER_MAX_LENGTH)
+  quotationDisclaimer?: string | null;
 }

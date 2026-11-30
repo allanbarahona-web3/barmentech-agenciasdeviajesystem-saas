@@ -8,6 +8,7 @@ import {
 } from "./enums";
 import { CommercialProposalPdfMapper } from "./commercial-proposal-pdf.mapper";
 import type { AdditionalServiceOrderRecord } from "./repositories";
+import { commercialProposalTemplate } from "./templates";
 
 describe("CommercialProposalPdfMapper", () => {
   const mapper = new CommercialProposalPdfMapper();
@@ -21,7 +22,7 @@ describe("CommercialProposalPdfMapper", () => {
       businessAddress: "San José, Costa Rica",
       primaryColor: "#123456",
       logoSrc: "https://example.com/logo.png",
-    }, new Date("2026-08-06T15:00:00.000Z"), "America/Costa_Rica");
+    }, new Date("2026-08-06T15:00:00.000Z"), "America/Costa_Rica", "Todo sujeto a disponibilidad.");
 
     expect(document).toEqual({
       company: {
@@ -80,6 +81,7 @@ describe("CommercialProposalPdfMapper", () => {
         termUnit: PaymentTermUnit.DAYS,
       },
       observations: "Precios válidos durante el plazo indicado.",
+      quotationDisclaimer: "Todo sujeto a disponibilidad.",
       subtotal: "100.00",
       vatTotal: "13.00",
       total: "113.00",
@@ -257,7 +259,7 @@ describe("CommercialProposalPdfMapper", () => {
     [
       "BAGGAGE",
       { baggageTypes: ["CARRY_ON", "HAND_BAGGAGE", "CHECKED_BAGGAGE"], tripScope: "MULTIPLE_TRIPS", pieceQuantity: 2, weightKg: 10 },
-      ["Equipaje de mano", "Artículo personal", "Equipaje documentado", "Múltiples trayectos"],
+      ["Carry-On", "Equipaje personal", "Equipaje documentado", "Múltiples trayectos"],
     ],
     ["LODGING", { lodgingType: "HOTEL_WITH_BREAKFAST", checkInDate: "2026-10-01", checkOutDate: "2026-10-10" }, ["Hotel con desayuno", "01/10/2026"]],
     ["ACCOMMODATION_TYPE", { accommodationType: "QUADRUPLE" }, ["Habitación cuádruple"]],
@@ -289,6 +291,23 @@ describe("CommercialProposalPdfMapper", () => {
     expect(values.join(" ")).not.toMatch(
       /CARRY_ON|HAND_BAGGAGE|CHECKED_BAGGAGE|MULTIPLE_TRIPS|HOTEL_WITH_BREAKFAST|QUADRUPLE|USD_60000|PRIVATE_TRANSPORT|ROUND_TRIP|ONE_WAY|EXTRA_LEGROOM|TOURISM/,
     );
+  });
+
+  it("renders standardized baggage labels in a newly generated proposal", () => {
+    const order = buildOrder();
+    order.lines[0].serviceDetails = {
+      baggageTypes: ["HAND_BAGGAGE", "CARRY_ON", "CHECKED_BAGGAGE"],
+      tripScope: "SINGLE_TRIP",
+      pieceQuantity: 1,
+      weightKg: 23,
+    };
+
+    const html = commercialProposalTemplate(mapper.map(order, company()));
+
+    ["Equipaje personal", "Carry-On", "Equipaje documentado"].forEach((label) =>
+      expect(html).toContain(label),
+    );
+    expect(html).not.toMatch(/HAND_BAGGAGE|CARRY_ON|CHECKED_BAGGAGE/);
   });
 });
 

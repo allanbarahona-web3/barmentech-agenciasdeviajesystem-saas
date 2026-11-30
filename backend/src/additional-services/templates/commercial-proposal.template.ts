@@ -170,11 +170,15 @@ function commercialConditions(proposal: CommercialProposalPdfDto): string {
   const observations = proposal.observations
     ? `<p class="conditions-note"><strong>Observaciones:</strong> ${escapeHtml(proposal.observations)}</p>`
     : "";
+  const disclaimer = proposal.quotationDisclaimer
+    ? `<p class="conditions-disclaimer"><strong>Leyenda:</strong> ${escapeHtml(proposal.quotationDisclaimer)}</p>`
+    : "";
 
   return `
 <article class="conditions-card">
   <h2>CONDICIONES COMERCIALES</h2>
   <dl>${items.join("")}</dl>
+  ${disclaimer}
   ${observations}
 </article>`;
 }
@@ -325,7 +329,8 @@ body { min-height: 272mm; display: flex; flex-direction: column; }
 .conditions-card dl div { min-width: 25mm; }
 .conditions-card dt { color: #718096; font-size: 7.5pt; }
 .conditions-card dd { margin: 1pt 0 0; font-weight: 700; }
-.conditions-note { margin: 5pt 0 0; padding-top: 4pt; border-top: .7pt solid #e2e8f0; font-size: 8pt; }
+.conditions-disclaimer, .conditions-note { margin: 5pt 0 0; padding-top: 4pt; border-top: .7pt solid #e2e8f0; font-size: 8pt; }
+.conditions-disclaimer { white-space: pre-line; }
 .totals-card { padding: 6pt 8pt; background: #f4f7fb; border-radius: 5pt; break-inside: avoid; }
 .totals-card div { display: flex; justify-content: space-between; gap: 8pt; padding: 2pt 0; }
 .totals-card span { color: #66758a; }

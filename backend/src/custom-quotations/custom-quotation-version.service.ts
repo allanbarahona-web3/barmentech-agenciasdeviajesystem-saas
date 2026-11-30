@@ -12,6 +12,7 @@ import { PricingService } from "../pricing/pricing.service";
 import type { PricingTransaction } from "../pricing/pricing.repository";
 import { PrismaService } from "../prisma/prisma.service";
 import { runTenantTransaction } from "../tenant/tenant-transaction";
+import { resolveTenantQuotationDisclaimer } from "../tenant/tenant-quotation-disclaimer";
 import type { CustomQuotationActor } from "./custom-quotations.service";
 import { CustomQuotationCommercialLinesService } from "./custom-quotation-commercial-lines.service";
 import { canonicalCustomQuotationValidityDate } from "./custom-quotation-validity";
@@ -23,6 +24,7 @@ type CustomQuotationIssueTransaction = PricingTransaction & {
   customQuotationVersion: Record<string, (...args: any[]) => Promise<any>>;
   customQuotationVersionLine: Record<string, (...args: any[]) => Promise<any>>;
   customQuotationComponentFiscalClassification: Record<string, (...args: any[]) => Promise<any>>;
+  tenant: Record<string, (...args: any[]) => Promise<any>>;
 } & TenantFiscalClassificationReader;
 
 type CustomQuotationIssueDatabase = {
@@ -51,6 +53,15 @@ export class CustomQuotationVersionService {
         FOR UPDATE
       `;
       if (locked.length !== 1) throw new NotFoundException("CUSTOM_QUOTATION_NOT_FOUND");
+
+      const tenantConfiguration = await tx.tenant.findUnique({
+        where: { id: tenantId },
+        select: { quotationDisclaimer: true },
+      });
+      if (!tenantConfiguration) throw new NotFoundException("TENANT_NOT_FOUND");
+      const quotationDisclaimer = resolveTenantQuotationDisclaimer(
+        tenantConfiguration.quotationDisclaimer,
+      );
 
       const quotation = await tx.customQuotation.findFirst({
         where: { id: quotationId, tenantId },
@@ -168,6 +179,7 @@ export class CustomQuotationVersionService {
           paymentTermUnit: quotation.paymentTermUnit,
           title: quotation.title,
           commercialObservations: quotation.commercialObservations,
+          quotationDisclaimer,
           recipientFullName: recipient.fullName,
           recipientEmail: recipient.email,
           recipientPhone: recipient.phone,

@@ -3,6 +3,8 @@ import { resolveApiBase } from '@/lib/runtime-config';
 
 export type AttendanceState =
   | 'WORKING'
+  | 'SOCIAL_MEDIA'
+  | 'PERSONAL_TIME'
   | 'MEETING'
   | 'BREAK1'
   | 'LUNCH'

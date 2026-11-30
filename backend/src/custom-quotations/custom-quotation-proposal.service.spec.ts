@@ -56,6 +56,54 @@ describe("CustomQuotationProposalService", () => {
     expect(c.tx.customQuotationVersion.findFirst).toHaveBeenCalledTimes(1);
   });
 
+  it("renders the immutable disclaimer snapshot even after tenant configuration changes", async () => {
+    const c = context();
+    c.tx.customQuotationVersion.findFirst.mockResolvedValue(version({
+      quotationDisclaimer: "Texto emitido originalmente.",
+    }));
+    c.tenants.getTenantConfig.mockResolvedValue({
+      name: "Viajes Ejemplo", legalId: "3-101-123456", contactEmail: "ventas@example.com",
+      contactPhone: "+506 2222-2222", logoUrl: "https://example.test/logo.png",
+      primaryColor: "#123456", subdomain: "acme", quotationDisclaimer: "Texto cambiado después de emitir.",
+    });
+
+    await c.service.persist("tenant-a", "quotation-a", "version-a");
+
+    const html = c.pdf.renderDocumentToBuffer.mock.calls[0][0] as string;
+    expect(html).toContain("Texto emitido originalmente.");
+    expect(html).not.toContain("Texto cambiado después de emitir.");
+  });
+
+  it("omits the disclaimer for a legacy version with a null snapshot", async () => {
+    const c = context();
+    c.tx.customQuotationVersion.findFirst.mockResolvedValue(version({ quotationDisclaimer: null }));
+    c.tenants.getTenantConfig.mockResolvedValue({
+      name: "Viajes Ejemplo", legalId: "3-101-123456", contactEmail: "ventas@example.com",
+      contactPhone: "+506 2222-2222", logoUrl: "https://example.test/logo.png",
+      primaryColor: "#123456", subdomain: "acme", quotationDisclaimer: "Todo sujeto a disponibilidad.",
+    });
+
+    await c.service.persist("tenant-a", "quotation-a", "version-a");
+
+    const html = c.pdf.renderDocumentToBuffer.mock.calls[0][0] as string;
+    expect(html).not.toContain('<p class="proposal-disclaimer">');
+    expect(html).not.toContain("Todo sujeto a disponibilidad.");
+  });
+
+  it("escapes HTML-sensitive disclaimer text and preserves line breaks in the template", async () => {
+    const c = context();
+    c.tx.customQuotationVersion.findFirst.mockResolvedValue(version({
+      quotationDisclaimer: '<script>alert("x")</script>\nSegunda línea & condiciones',
+    }));
+
+    await c.service.persist("tenant-a", "quotation-a", "version-a");
+
+    const html = c.pdf.renderDocumentToBuffer.mock.calls[0][0] as string;
+    expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;\nSegunda línea &amp; condiciones");
+    expect(html).not.toContain('<script>alert("x")</script>');
+    expect(html).toContain(".proposal-disclaimer { white-space: pre-line; }");
+  });
+
   it("renders an absent title snapshot without falling back to the mutable quotation title", async () => {
     const c = context();
     c.tx.customQuotationVersion.findFirst.mockResolvedValue(version({ title: null }));
@@ -155,7 +203,7 @@ function version(overrides: Record<string, unknown> = {}) {
   return {
     id: "version-a", status: "ISSUED", versionNumber: 1, currency: "USD", finalSellingPrice: "1450.12345",
     quotationValidUntil: new Date("2026-12-31T00:00:00.000Z"), paymentConditionType: "CREDIT", paymentTermValue: 30, paymentTermUnit: "DAYS",
-    commercialObservations: "Incluye traslados y hospedaje", createdAt: new Date("2026-09-21T02:00:00.000Z"),
+    commercialObservations: "Incluye traslados y hospedaje", quotationDisclaimer: "Todo sujeto a disponibilidad.", createdAt: new Date("2026-09-21T02:00:00.000Z"),
     lines: [
       { displayOrder: 1, description: "Traslado privado", quantity: "1.2500", commercialNote: "Hotel al aeropuerto" },
       { displayOrder: 2, description: "Hospedaje 5 noches", quantity: "1.0000", commercialNote: null },

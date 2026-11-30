@@ -13,6 +13,7 @@ import {
   type SigningResponse,
 } from "@/lib/public-signing-api";
 import { SignatureCanvas, type SignatureCanvasRef } from "./SignatureCanvas";
+import { submitContractSignatureOnce } from "./signature-submission";
 
 // ─── Tipos de Estado ──────────────────────────────────────────────────────────
 
@@ -37,9 +38,15 @@ function SignContractContent() {
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string>("");
+  const [deliveryUncertain, setDeliveryUncertain] = useState(false);
   const [signingResponse, setSigningResponse] = useState<SigningResponse | null>(null);
 
   const canvasRef = useRef<SignatureCanvasRef>(null);
+  const submissionPendingRef = useRef(false);
+  const statusCheckPendingRef = useRef(false);
+  const signingConfirmedRef = useRef(false);
 
   // ─── Carga Inicial ────────────────────────────────────────────────────────
 
@@ -104,6 +111,8 @@ function SignContractContent() {
     }
 
     setStatusMessage("Dibuja tu firma y presiona Enviar firma.");
+    setSubmissionError("");
+    setDeliveryUncertain(false);
     setPageState("sign");
   };
 
@@ -119,31 +128,93 @@ function SignContractContent() {
   };
 
   const handleSubmitSignature = async () => {
-    if (!canvasRef.current) return;
+    if (!canvasRef.current || submissionPendingRef.current || signingConfirmedRef.current || pageState === "success") return;
 
     if (!canvasRef.current.isDirty) {
       setStatusMessage("Debes dibujar tu firma antes de enviar.");
+      setSubmissionError("Debes dibujar tu firma antes de enviar.");
       return;
     }
 
     setIsSubmitting(true);
-    setStatusMessage("Exportando firma...");
+    setStatusMessage("Enviando firma…");
+    setSubmissionError("");
+    setDeliveryUncertain(false);
 
     try {
-      const signatureBase64 = await canvasRef.current.exportToPngBase64();
-      
-      setStatusMessage("Enviando firma...");
-
       const signerName = sessionData?.signerName || sessionData?.clientName || "";
-      const result = await finalizeContractSignature(token, signerName, signatureBase64);
+      const result = await submitContractSignatureOnce({
+        pendingRef: submissionPendingRef,
+        token,
+        signerName,
+        exportSignature: () => canvasRef.current!.exportToPngBase64(),
+        finalizeSignature: finalizeContractSignature,
+      });
 
+      if (!result) return;
+
+      signingConfirmedRef.current = true;
       setSigningResponse(result);
       setPageState("success");
     } catch (err) {
       const message = err instanceof Error ? err.message : "No se pudo enviar la firma.";
-      setStatusMessage(message);
+      if (isSignatureDeliveryUncertain(err)) {
+        setSubmissionError(
+          "No pudimos confirmar si la firma fue recibida. Consulta el estado antes de intentar enviarla nuevamente.",
+        );
+        setDeliveryUncertain(true);
+      } else if (isSigningAlreadyConfirmed(message)) {
+        signingConfirmedRef.current = true;
+        setStatusMessage("");
+        setPageState("success");
+      } else {
+        setSubmissionError(`${message} Revisa tu conexión e intenta nuevamente.`);
+      }
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleCheckSigningStatus = async () => {
+    if (statusCheckPendingRef.current || isSubmitting || signingConfirmedRef.current || pageState === "success") return;
+
+    statusCheckPendingRef.current = true;
+    setIsCheckingStatus(true);
+    setStatusMessage("Consultando estado de firma…");
+    setSubmissionError("");
+
+    try {
+      const currentSession = await getPublicSigningSession(token);
+      setSessionData(currentSession);
+
+      if (currentSession.status === "SIGNED") {
+        signingConfirmedRef.current = true;
+        setStatusMessage("");
+        setPageState("success");
+        return;
+      }
+
+      setStatusMessage("");
+      setSubmissionError(
+        "El estado aún no confirma la firma. Tu firma permanece en el recuadro y puedes intentar enviarla nuevamente.",
+      );
+      setDeliveryUncertain(false);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "No se pudo consultar el estado de firma.";
+      if (isSigningAlreadyConfirmed(message)) {
+        signingConfirmedRef.current = true;
+        setStatusMessage("");
+        setPageState("success");
+      } else {
+        setStatusMessage("");
+        setSubmissionError(
+          "No pudimos confirmar el estado de la firma. Tu firma permanece en el recuadro y no se enviará nuevamente hasta que lo elijas.",
+        );
+        setDeliveryUncertain(true);
+      }
+    } finally {
+      statusCheckPendingRef.current = false;
+      setIsCheckingStatus(false);
     }
   };
 
@@ -257,7 +328,7 @@ function SignContractContent() {
     return (
       <div className="sign-page-body">
         <div className="sign-page">
-          <div className="sign-step">
+          <div className="sign-step" aria-busy={isSubmitting || isCheckingStatus}>
             <header className="sign-header">
               <img
                 src="/assets/LOGO ALMANOVA BLANCO.png"
@@ -282,6 +353,7 @@ function SignContractContent() {
                 type="button"
                 className="sign-btn sign-btn--ghost"
                 onClick={handleBackToRead}
+                disabled={isSubmitting || isCheckingStatus}
               >
                 Atrás
               </button>
@@ -289,6 +361,7 @@ function SignContractContent() {
                 type="button"
                 className="sign-btn sign-btn--ghost"
                 onClick={handleClearCanvas}
+                disabled={isSubmitting || isCheckingStatus}
               >
                 Borrar
               </button>
@@ -296,19 +369,37 @@ function SignContractContent() {
                 type="button"
                 className="sign-btn sign-btn--primary"
                 onClick={handleSubmitSignature}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isCheckingStatus}
               >
-                {isSubmitting ? "Enviando..." : "Enviar firma"}
+                {isSubmitting && <span className="sign-button-spinner" aria-hidden="true" />}
+                {isSubmitting
+                  ? "Enviando firma…"
+                  : submissionError
+                    ? "Reintentar envío"
+                    : "Enviar firma"}
               </button>
             </div>
 
-            {statusMessage && (
+            {deliveryUncertain && (
+              <div className="sign-actions sign-actions--retry">
+                <button
+                  type="button"
+                  className="sign-btn sign-btn--ghost"
+                  onClick={handleCheckSigningStatus}
+                  disabled={isSubmitting || isCheckingStatus}
+                >
+                  {isCheckingStatus ? "Consultando estado…" : "Consultar estado de firma"}
+                </button>
+              </div>
+            )}
+
+            {(statusMessage || submissionError) && (
               <p
-                className={`sign-status ${statusMessage.toLowerCase().includes("error") || statusMessage.toLowerCase().includes("debes") ? "sign-status--error" : ""}`}
-                role="status"
+                className={`sign-status ${submissionError ? "sign-status--error" : ""}`}
+                role={submissionError ? "alert" : "status"}
                 aria-live="polite"
               >
-                {statusMessage}
+                {submissionError || statusMessage}
               </p>
             )}
           </div>
@@ -361,6 +452,17 @@ function SignContractContent() {
   }
 
   return null;
+}
+
+function isSignatureDeliveryUncertain(error: unknown) {
+  if (error instanceof TypeError) return true;
+
+  const name = error instanceof Error ? error.name : "";
+  return name === "AbortError";
+}
+
+function isSigningAlreadyConfirmed(message: string) {
+  return /ya completo su firma|ya fue marcado como firmado|cerrado o firmado/i.test(message);
 }
 export default function SignContractPage() {
   return (

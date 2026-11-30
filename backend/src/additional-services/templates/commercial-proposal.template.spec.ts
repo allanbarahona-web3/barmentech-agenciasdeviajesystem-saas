@@ -27,6 +27,7 @@ describe("commercialProposalTemplate", () => {
     expect(html).toContain("Equipaje documentado");
     expect(html).not.toContain("CHECKED_BAGGAGE");
     expect(html).toContain("Sujeto a disponibilidad.");
+    expect(html).toContain("<strong>Leyenda:</strong> Todo sujeto a disponibilidad.");
     expect(html).toContain("CONDICIONES COMERCIALES");
     expect(html).toContain("15 días");
     expect(html).toContain("USD&nbsp;100,00");
@@ -67,11 +68,24 @@ describe("commercialProposalTemplate", () => {
   it("omits the optional customer note block when a service has no note", () => {
     const proposal = buildProposal();
     proposal.services[0].notes = null;
+    proposal.quotationDisclaimer = null;
 
     const html = commercialProposalTemplate(proposal);
 
     expect(html).not.toContain("Sujeto a disponibilidad.");
     expect(html).not.toContain("<strong>Nota</strong>");
+  });
+
+  it("renders an escaped multiline tenant disclaimer separately from observations", () => {
+    const proposal = buildProposal();
+    proposal.quotationDisclaimer = '<script>alert("x")</script>\nSegunda línea & condiciones';
+
+    const html = commercialProposalTemplate(proposal);
+
+    expect(html).toContain("<strong>Leyenda:</strong> &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;\nSegunda línea &amp; condiciones");
+    expect(html).not.toContain('<script>alert("x")</script>');
+    expect(html).toContain(".conditions-disclaimer { white-space: pre-line; }");
+    expect(html).toContain("<strong>Observaciones:</strong> Precios válidos durante el plazo indicado.");
   });
 });
 
@@ -131,6 +145,7 @@ function buildProposal(): CommercialProposalPdfDto {
       termUnit: PaymentTermUnit.DAYS,
     },
     observations: "Precios válidos durante el plazo indicado.",
+    quotationDisclaimer: "Todo sujeto a disponibilidad.",
     subtotal: "100.00",
     vatTotal: "13.00",
     total: "113.00",

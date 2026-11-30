@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { ConflictException } from "@nestjs/common";
 import { ContractsService } from "./contracts.service";
 import type { TravelPackageCommercialPrice } from "../travel-pricing/travel-package-published-pricing.reader";
 
@@ -198,6 +199,34 @@ function createArchiveService(records: CustomerRecord[]) {
       }
       return Promise.reject(new Error("El paquete de viaje no existe o no pertenece al tenant del contrato."));
     }),
+    readInTransaction: jest.fn<
+      Promise<TravelPackageCommercialPrice>,
+      [unknown, string, string]
+    >((_tx: unknown, tenantId: string, travelPackageId: string) => {
+      if (tenantId === "tenant-1" && travelPackageId === "package-1") {
+        return Promise.resolve({
+          kind: "LEGACY",
+          travelPackageId: "package-1",
+          packagePrice: "100",
+          currency: "USD",
+        });
+      }
+      return Promise.reject(
+        new Error("El paquete de viaje no existe o no pertenece al tenant del contrato."),
+      );
+    }),
+  };
+  const airfareDailyAuthorities = {
+    assertTravelFreshInTransaction: jest.fn().mockResolvedValue({
+      businessDate: "2026-11-07",
+      requiredAirfareCount: 0,
+    }),
+  };
+  (noteTransaction as any).internalTrip = prisma.internalTrip;
+  (noteTransaction as any).travelPackage = prisma.travelPackage;
+  (noteTransaction as any).contract = {
+    ...noteTransaction.contract,
+    create: contractCreate,
   };
   const dependencies = [
     prisma,
@@ -219,6 +248,7 @@ function createArchiveService(records: CustomerRecord[]) {
     jobDispatcher,
     {},
     publishedTravelPackagePricing,
+    airfareDailyAuthorities,
   ];
   const service = Reflect.construct(ContractsService, dependencies) as any;
 
@@ -231,6 +261,7 @@ function createArchiveService(records: CustomerRecord[]) {
     travelPackageFindFirst: prisma.travelPackage.findFirst,
     travelCapacityValidation,
     publishedTravelPackagePricing,
+    airfareDailyAuthorities,
     commercialObligationCreateMany,
     contractNoteCreateMany,
     rollbackContractDelete,
@@ -679,7 +710,11 @@ describe("ContractsService archive customer identity resolution", () => {
       [],
     );
 
-    expect(publishedTravelPackagePricing.read).toHaveBeenCalledWith("tenant-1", "package-1");
+    expect(publishedTravelPackagePricing.readInTransaction).toHaveBeenCalledWith(
+      expect.anything(),
+      "tenant-1",
+      "package-1",
+    );
     expect(contractCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         tenantId: "tenant-1",
@@ -693,10 +728,53 @@ describe("ContractsService archive customer identity resolution", () => {
     }));
   });
 
+  it("rejects stale daily airfare before the Contract write while using the archive transaction", async () => {
+    const {
+      service,
+      contractCreate,
+      publishedTravelPackagePricing,
+      airfareDailyAuthorities,
+      noteTransaction,
+    } = createArchiveService([holder]);
+    const freshnessError = new ConflictException({
+      code: "CONTRACT_AIRFARE_DAILY_FRESHNESS_REQUIRED",
+      sourceTravelType: "TRAVEL_PACKAGE",
+      sourceTravelId: "package-1",
+      pendingAirfares: [{ costComponentId: "fare-1", title: "SJO-MAD" }],
+    });
+    airfareDailyAuthorities.assertTravelFreshInTransaction.mockRejectedValueOnce(
+      freshnessError,
+    );
+
+    await expect(
+      service.archiveContract(
+        { id: "agent-1", email: "agent@example.com", fullName: "Agent", tenantId: "tenant-1" },
+        packageArchiveDto({ totalAmount: "100.00" }),
+        [],
+      ),
+    ).rejects.toBe(freshnessError);
+
+    expect(contractCreate).not.toHaveBeenCalled();
+    expect(publishedTravelPackagePricing.readInTransaction).toHaveBeenCalledWith(
+      noteTransaction,
+      "tenant-1",
+      "package-1",
+    );
+    expect(airfareDailyAuthorities.assertTravelFreshInTransaction).toHaveBeenCalledWith(
+      noteTransaction,
+      expect.objectContaining({
+        tenantId: "tenant-1",
+        sourceTravelType: "TRAVEL_PACKAGE",
+        sourceTravelId: "package-1",
+        now: expect.any(Date),
+      }),
+    );
+  });
+
   it("calculates a Pricing-managed TravelPackage total from the published PER_PERSON price and all billable roles", async () => {
     const { service, contractCreate, publishedTravelPackagePricing } =
       createArchiveService([holder, companionOne, companionTwo, minor, minorTwo]);
-    publishedTravelPackagePricing.read.mockResolvedValue({
+    publishedTravelPackagePricing.readInTransaction.mockResolvedValue({
       kind: "PRICING_PUBLISHED",
       travelPackageId: "package-1",
       publicationId: "publication-1",
@@ -732,7 +810,7 @@ describe("ContractsService archive customer identity resolution", () => {
 
   it("retains each Pricing-published Contract authority when a later publication is used for a new Contract", async () => {
     const { service, contractCreate, publishedTravelPackagePricing } = createArchiveService([holder]);
-    publishedTravelPackagePricing.read.mockResolvedValueOnce(publishedPrice("500.12345"));
+    publishedTravelPackagePricing.readInTransaction.mockResolvedValueOnce(publishedPrice("500.12345"));
 
     await service.archiveContract(
       { id: "agent-1", email: "agent@example.com", fullName: "Agent", tenantId: "tenant-1" },
@@ -740,7 +818,7 @@ describe("ContractsService archive customer identity resolution", () => {
       [],
     );
 
-    publishedTravelPackagePricing.read.mockResolvedValueOnce({
+    publishedTravelPackagePricing.readInTransaction.mockResolvedValueOnce({
       ...publishedPrice("550.00000"),
       publicationId: "publication-2",
       pricingCalculationVersionId: "version-2",
@@ -769,7 +847,7 @@ describe("ContractsService archive customer identity resolution", () => {
 
   it("accepts a Pricing-managed Contract without a submitted total because the server calculates it", async () => {
     const { service, contractCreate, publishedTravelPackagePricing } = createArchiveService([holder]);
-    publishedTravelPackagePricing.read.mockResolvedValue(publishedPrice("500.00000"));
+    publishedTravelPackagePricing.readInTransaction.mockResolvedValue(publishedPrice("500.00000"));
 
     await service.archiveContract(
       { id: "agent-1", email: "agent@example.com", fullName: "Agent", tenantId: "tenant-1" },
@@ -829,7 +907,7 @@ describe("ContractsService archive customer identity resolution", () => {
 
   it("rejects a stale or client-edited total instead of persisting it", async () => {
     const { service, contractCreate, publishedTravelPackagePricing } = createArchiveService([holder]);
-    publishedTravelPackagePricing.read.mockResolvedValue(publishedPrice("550.00000"));
+    publishedTravelPackagePricing.readInTransaction.mockResolvedValue(publishedPrice("550.00000"));
 
     await expect(service.archiveContract(
       { id: "agent-1", email: "agent@example.com", fullName: "Agent", tenantId: "tenant-1" },
@@ -842,7 +920,7 @@ describe("ContractsService archive customer identity resolution", () => {
 
   it("rejects a client currency that differs from published Pricing currency", async () => {
     const { service, contractCreate, publishedTravelPackagePricing } = createArchiveService([holder]);
-    publishedTravelPackagePricing.read.mockResolvedValue(publishedPrice("500.00000"));
+    publishedTravelPackagePricing.readInTransaction.mockResolvedValue(publishedPrice("500.00000"));
 
     await expect(service.archiveContract(
       { id: "agent-1", email: "agent@example.com", fullName: "Agent", tenantId: "tenant-1" },
@@ -895,7 +973,7 @@ describe("ContractsService archive customer identity resolution", () => {
       [],
     );
 
-    expect(noteTransaction.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(noteTransaction.$executeRaw).toHaveBeenCalledTimes(2);
     expect(contractNoteCreateMany).toHaveBeenCalledTimes(1);
     expect(contractNoteCreateMany).toHaveBeenCalledWith({
       data: expect.arrayContaining([
@@ -932,7 +1010,7 @@ describe("ContractsService archive customer identity resolution", () => {
       [],
     )).rejects.toThrow("No se pudo enviar el contrato para procesamiento.");
 
-    expect(noteTransaction.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(noteTransaction.$executeRaw).toHaveBeenCalledTimes(2);
     expect(rollbackContractDelete).toHaveBeenCalledWith({
       where: { id: "contract-1", tenantId: "tenant-1" },
     });
@@ -940,7 +1018,7 @@ describe("ContractsService archive customer identity resolution", () => {
 
   it("rejects a contract for a travel whose commercial price is still pending", async () => {
     const { service, contractCreate, publishedTravelPackagePricing } = createArchiveService([holder]);
-    publishedTravelPackagePricing.read.mockRejectedValue(new Error("Este viaje aún no tiene un precio comercial publicado."));
+    publishedTravelPackagePricing.readInTransaction.mockRejectedValue(new Error("Este viaje aún no tiene un precio comercial publicado."));
 
     await expect(service.archiveContract(
       { id: "agent-1", email: "agent@example.com", fullName: "Agent", tenantId: "tenant-1" },

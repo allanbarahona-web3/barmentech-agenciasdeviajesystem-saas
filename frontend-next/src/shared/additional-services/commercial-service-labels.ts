@@ -24,8 +24,8 @@ export const SERVICE_NAMES: Record<string, string> = {
 };
 
 export const BAGGAGE_NAMES: Record<BaggageType, string> = {
-  CARRY_ON: 'Carry On',
-  HAND_BAGGAGE: 'Equipaje de mano',
+  CARRY_ON: 'Carry-On',
+  HAND_BAGGAGE: 'Equipaje personal',
   CHECKED_BAGGAGE: 'Equipaje documentado',
 };
 
